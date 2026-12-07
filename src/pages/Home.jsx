@@ -162,8 +162,8 @@ export default function Home() {
           </div>
         ) : transactions.length === 0 ? (
           <div className="text-center py-12 px-4">
-            <div className="w-14 h-14 rounded-2xl bg-primary/15 flex items-center justify-center mx-auto mb-3">
-              <Wallet className="w-7 h-7" style={{ color: 'hsl(210 14% 20%)' }} />
+            <div className="w-14 h-14 rounded-2xl bg-accent flex items-center justify-center mx-auto mb-3">
+              <Wallet className="w-7 h-7 text-primary" />
             </div>
             <p className="font-semibold text-foreground">אין תנועות בחודש זה</p>
             <p className="text-sm mt-1 text-muted-foreground">לחץ על הוספת הוצאה או הכנסה כדי להתחיל</p>
