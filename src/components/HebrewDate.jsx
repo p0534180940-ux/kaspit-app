@@ -25,8 +25,18 @@ function hebrewDateText(date) {
   return `${gematria(Number(parts.day))} ${parts.month} ${year}`;
 }
 
-export default function HebrewDate() {
+export default function HebrewDate({ compact = false }) {
   const now = new Date();
+  if (compact) {
+    return (
+      <div className="leading-tight">
+        <p className="text-sm font-bold text-foreground">
+          יום {weekdayFormat.format(now).replace(/^יום\s*/, '')} · {hebrewDateText(now)}
+        </p>
+        <p className="text-xs text-muted-foreground">{gregorianFormat.format(now)}</p>
+      </div>
+    );
+  }
   return (
     <div className="text-center py-1 bg-muted/40 border-b border-border">
       <p className="text-sm font-semibold text-foreground">
