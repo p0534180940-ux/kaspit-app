@@ -90,7 +90,7 @@ export default function Home() {
       {/* Title + Month Picker */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="font-heading font-bold text-xl">פעילות שוטפת</h1>
+          <h1 className="font-heading font-medium text-2xl tracking-tight">פעילות שוטפת</h1>
           <p className="text-sm text-muted-foreground mt-0.5">להכיר את החשבון מצד הפלוס</p>
         </div>
         <MonthPicker month={month} onChange={setMonth} />
@@ -121,14 +121,14 @@ export default function Home() {
       <div className="grid grid-cols-2 gap-3">
         <button
           onClick={() => openAdd('expense')}
-          className="flex items-center justify-center gap-2 h-14 rounded-xl bg-expense text-white font-bold shadow-luxe hover:opacity-90 active:scale-[0.98] transition-all"
+          className="flex items-center justify-center gap-2 h-12 rounded-full bg-primary text-primary-foreground font-medium hover:opacity-90 active:scale-[0.98] transition-all"
         >
           <ArrowDownRight className="w-5 h-5" />
           <span>הוצאה חדשה</span>
         </button>
         <button
           onClick={() => openAdd('income')}
-          className="flex items-center justify-center gap-2 h-14 rounded-xl bg-income text-white font-bold shadow-luxe hover:opacity-90 active:scale-[0.98] transition-all"
+          className="flex items-center justify-center gap-2 h-12 rounded-full bg-accent text-accent-foreground font-medium hover:opacity-90 active:scale-[0.98] transition-all"
         >
           <ArrowUpRight className="w-5 h-5" />
           <span>הכנסה חדשה</span>
@@ -136,7 +136,7 @@ export default function Home() {
       </div>
 
       {/* Transaction table */}
-      <div className="bg-card rounded-2xl border border-border shadow-luxe overflow-hidden">
+      <div className="k-card overflow-hidden">
         <div className="flex items-center gap-2 px-4 py-3 border-b border-border">
           <h2 className="font-heading font-bold text-base">תנועות אחרונות</h2>
           {transactions.length > 0 && (
