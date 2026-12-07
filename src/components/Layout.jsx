@@ -1,7 +1,7 @@
 import { Outlet, NavLink } from 'react-router-dom';
 import {
   LayoutGrid, BarChart3, Target, Sparkles, Landmark, Repeat, PiggyBank, Inbox,
-  Keyboard, ShieldCheck, GraduationCap, Coins,
+  Keyboard, ShieldCheck, GraduationCap,
 } from 'lucide-react';
 import AccountMenu from '@/components/AccountMenu';
 import ToolsMenu from '@/components/ToolsMenu';
@@ -48,15 +48,11 @@ const sideGroups = [
 
 function BrandLogo({ small = false }) {
   return (
-    <div className="flex items-center gap-2.5">
-      <div className={`${small ? 'w-9 h-9' : 'w-11 h-11'} rounded-2xl bg-primary flex items-center justify-center shrink-0 relative overflow-hidden`}>
-        <div className="absolute -bottom-3 -left-3 w-8 h-8 rounded-full bg-white/15" />
-        <Coins className={`${small ? 'w-[18px] h-[18px]' : 'w-5 h-5'} text-primary-foreground relative`} />
-      </div>
-      <div>
-        <p className={`font-extrabold ${small ? 'text-lg' : 'text-xl'} leading-none text-primary`}>כספית</p>
-        <p className="text-[11px] text-muted-foreground leading-tight mt-1">המאמן הכלכלי שלך</p>
-      </div>
+    <div className="leading-none">
+      <p className={`font-medium ${small ? 'text-xl' : 'text-2xl'} tracking-tight text-foreground`}>
+        כספית<span className="text-primary">.</span>
+      </p>
+      <p className="text-[11px] text-muted-foreground mt-1">המאמן הכלכלי שלך</p>
     </div>
   );
 }
@@ -67,20 +63,15 @@ function SideLink({ item }) {
       to={item.to}
       end={item.end}
       className={({ isActive }) =>
-        `group flex items-center gap-3 px-3 py-2.5 rounded-xl text-[15px] transition-colors ${
+        `flex items-center gap-3 px-3.5 py-2.5 rounded-full text-[14.5px] transition-colors ${
           isActive
-            ? 'bg-accent text-accent-foreground font-bold'
-            : 'text-sidebar-foreground hover:bg-muted font-medium'
+            ? 'bg-primary text-primary-foreground'
+            : 'text-sidebar-foreground hover:bg-muted hover:text-foreground'
         }`
       }
     >
-      {({ isActive }) => (
-        <>
-          <span className={`w-1 h-5 rounded-full -ms-1 ${isActive ? 'bg-primary' : 'bg-transparent'}`} />
-          <item.icon className={`w-[18px] h-[18px] shrink-0 ${isActive ? 'text-primary' : 'text-muted-foreground group-hover:text-foreground'}`} />
-          <span className="truncate">{item.label}</span>
-        </>
-      )}
+      <item.icon className="w-[18px] h-[18px] shrink-0" strokeWidth={1.75} />
+      <span className="truncate">{item.label}</span>
     </NavLink>
   );
 }
@@ -93,21 +84,21 @@ function Sidebar() {
   const groups = extra.length ? [...sideGroups, { title: 'ניהול', items: extra }] : sideGroups;
 
   return (
-    <aside className="hidden lg:flex flex-col w-64 shrink-0 h-screen sticky top-0 bg-sidebar border-e border-sidebar-border">
-      <div className="px-5 h-[72px] flex items-center border-b border-sidebar-border">
+    <aside className="hidden lg:flex flex-col w-60 shrink-0 h-screen sticky top-0 bg-sidebar border-e border-sidebar-border">
+      <div className="px-6 h-[76px] flex items-center">
         <BrandLogo />
       </div>
-      <nav className="flex-1 overflow-y-auto scrollbar-thin px-3 py-4 space-y-5">
+      <nav className="flex-1 overflow-y-auto scrollbar-thin px-3 py-2 space-y-5">
         {groups.map((g, i) => (
           <div key={i} className="space-y-1">
             {g.title && (
-              <p className="px-3 pb-1 text-[11px] font-bold tracking-wide text-muted-foreground/80">{g.title}</p>
+              <p className="px-3.5 pb-1 text-[11px] text-muted-foreground/80">{g.title}</p>
             )}
             {g.items.map((item) => <SideLink key={item.to} item={item} />)}
           </div>
         ))}
       </nav>
-      <div className="px-5 py-3 border-t border-sidebar-border flex gap-3 text-[11px] text-muted-foreground">
+      <div className="px-6 py-4 flex gap-3 text-[11px] text-muted-foreground">
         <NavLink to="/privacy" className="hover:text-foreground">פרטיות</NavLink>
         <span>·</span>
         <NavLink to="/terms" className="hover:text-foreground">תנאי שימוש</NavLink>
@@ -122,8 +113,8 @@ export default function Layout() {
       <Sidebar />
 
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-30 glass border-b border-border">
-          <div className="max-w-5xl mx-auto px-4 lg:px-8 h-16 lg:h-[72px] flex items-center justify-between gap-3">
+        <header className="sticky top-0 z-30 bg-background/90 backdrop-blur-sm">
+          <div className="max-w-5xl mx-auto px-4 lg:px-8 h-16 lg:h-[76px] flex items-center justify-between gap-3">
             <div className="lg:hidden"><BrandLogo small /></div>
             <div className="hidden lg:block"><HebrewDate compact /></div>
             <div className="flex items-center gap-2">
@@ -143,7 +134,7 @@ export default function Layout() {
 
       <DuplicateWatcher />
 
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 glass border-t border-border">
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-card/95 backdrop-blur-sm border-t border-border">
         <div className="max-w-4xl mx-auto px-2 flex items-center justify-around pt-1 pb-1">
           {mobileNav.map((item) => (
             <NavLink
@@ -158,10 +149,10 @@ export default function Layout() {
             >
               {({ isActive }) => (
                 <>
-                  <div className={`w-10 h-8 rounded-full flex items-center justify-center transition-colors ${isActive ? 'bg-accent' : ''}`}>
-                    <item.icon className="w-5 h-5" />
+                  <div className={`w-12 h-8 rounded-full flex items-center justify-center transition-colors ${isActive ? 'bg-primary text-primary-foreground' : ''}`}>
+                    <item.icon className="w-5 h-5" strokeWidth={1.75} />
                   </div>
-                  <span className={`text-[11px] ${isActive ? 'font-bold' : 'font-medium'}`}>{item.label}</span>
+                  <span className={`text-[11px] ${isActive ? 'font-medium text-foreground' : ''}`}>{item.label}</span>
                 </>
               )}
             </NavLink>
