@@ -1,0 +1,75 @@
+// צינתוקים דרך מרכזיית טכנוליין (TLivr).
+// חשוב: המרכזיה מקבלת פקודות אלו רק מכתובת IP שאושרה באזור האישי ("אבטחת API").
+// אם השרת יוצא מכתובת משתנה, מגדירים TLIVR_API_BASE לשרת ביניים בעל כתובת קבועה.
+import { isMatch } from './workMatch.js';
+
+const env = (k) => (typeof Deno !== 'undefined' ? Deno.env.get(k) : process.env[k]) || '';
+const base = () => (env('TLIVR_API_BASE') || 'https://api.tlivr.com').replace(/\/+$/, '');
+const MAX_TRIES = 3;
+
+async function post(file, body) {
+  try {
+    const r = await fetch(`${base()}/${file}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'User-Agent': 'kaspit-line/1.0' },
+      body: JSON.stringify({ ...body, apiKey: env('IVR_API_KEY') }),
+      signal: AbortSignal.timeout(6000),
+    });
+    const j = await r.json().catch(() => null);
+    if (j?.status === 'OK') return { ok: true };
+    return { ok: false, reason: `HTTP ${r.status} code ${j?.errorCode ?? '-'} ${j?.note || ''}`.trim() };
+  } catch (e) {
+    return { ok: false, reason: e.message };
+  }
+}
+
+// לא מצנתקים בלילה, ולא מיום שישי 14:00 עד שבת 21:00. לוח החגים אינו נבדק.
+export function ringAllowed(date = new Date()) {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', weekday: 'short', hour: '2-digit', hourCycle: 'h23' })
+      .formatToParts(date).map((x) => [x.type, x.value]),
+  );
+  const h = Number(p.hour);
+  if (p.weekday === 'Sat') return h === 21;
+  if (p.weekday === 'Fri') return h >= 8 && h < 14;
+  return h >= 8 && h < 22;
+}
+
+export async function queueRings(db, job) {
+  const seekers = await db.WorkSeeker.filter({ kind: job.kind, active: true, ring: true });
+  const phones = [...new Set(seekers.filter((s) => s.phone && isMatch(s, job)).map((s) => s.phone))];
+  if (phones.length) await db.WorkRing.create({ job_id: job.id, phones, status: 'pending', tries: 0 });
+  return phones.length;
+}
+
+// נקרא מיד אחרי פרסום הצעה, ושוב כל 10 דקות מהמשימה המתוזמנת syncPhoneCalls
+export async function flushRings(db, now = new Date()) {
+  if (!ringAllowed(now)) return 0;
+  const rows = await db.WorkRing.filter({ status: 'pending' }, 'created_date', 20);
+  let sent = 0;
+  for (const row of rows) {
+    await db.WorkRing.update(row.id, { status: 'sending' });
+    const res = await post('campaignApi.php', {
+      action: 'campaignRun',
+      messagesType: 'RH',
+      phones: row.phones,
+      betweenRetries: 20,
+      dialRetries: 1,
+      title: 'הצעת עבודה חדשה',
+    });
+    const tries = (row.tries || 0) + 1;
+    await db.WorkRing.update(row.id, {
+      tries,
+      status: res.ok ? 'sent' : tries >= MAX_TRIES ? 'failed' : 'pending',
+      note: res.reason || '',
+    });
+    if (res.ok) sent += 1;
+    else console.error('work ring failed:', res.reason);
+  }
+  return sent;
+}
+
+// צינתוק למתקשר שמציג בצג את 6 הספרות האחרונות של המספר (אחרי הקידומת 0510)
+export async function ringLastDigits(phone, number) {
+  return post('ivrFilesApi.php', { action: 'makeCall', phone, cid: String(number).slice(-6) });
+}

@@ -829,9 +829,9 @@ export async function settingsMenu(ctx) {
   return menu(
     ctx,
     'settingsChoice',
-    '1,2,3,4',
+    '1,2,3,4,5',
     'ההגדרות האישיות שלכם. לחיבור טלפון נוסף לאותו חשבון הקישו 1. לבחירת אופן הזיהוי הקישו 2. ' +
-      'לעדכון כתובת המייל לקבלת דוחות הקישו 3. לשמיעת ההגדרות הנוכחיות הקישו 4.'
+      'לעדכון כתובת המייל לקבלת דוחות הקישו 3. לשמיעת ההגדרות הנוכחיות הקישו 4. לביטול הכניסה הישירה לכספית הקישו 5.'
   );
 }
 
@@ -840,6 +840,12 @@ export async function settingsHandle(ctx, choice) {
   if (c === '1') return askDigits(ctx, 'extraPhone', 'הקישו את מספר הטלפון הנוסף, ובסיום הקישו סולמית.', 12, 9);
   if (c === '2') return menu(ctx, 'identifyChoice', '1,2', 'לזיהוי לפי מספר הטלפון הקישו 1. לזיהוי לפי קוד מזהה הקישו 2.');
   if (c === '3') return askInput(ctx, 'emailVoice');
+  if (c === '5') {
+    const direct = (ctx.settings?.direct_phones || []).filter((p) => p !== ctx.phone);
+    await ctx.db.UserSettings.update(ctx.settings.id, { direct_phones: direct });
+    await ctx.clearSession();
+    return say('הכניסה הישירה בוטלה. בשיחה הבאה תוצג לכם שוב הבחירה בין הקווים.');
+  }
 
   const s = ctx.settings || {};
   const mode = s.identify_mode === 'code' ? 'קוד מזהה' : 'מספר טלפון';
