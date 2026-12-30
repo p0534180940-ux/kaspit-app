@@ -4,6 +4,7 @@ import { getCaller } from '../_shared/callerAuth.js';
 import { transcribeRecording } from '../_shared/yemotStt.js';
 import { getSttState } from '../_shared/sttState.js';
 import { parseTransaction } from '../_shared/ivrParse.js';
+import { flushRings } from '../_shared/workRing.js';
 
 // סנכרון אוטומטי של הקלטות מהקו הטלפוני: הקלטות שנשמרו במרכזיה אך לא טופלו בשיחה
 // (למשל כי המתקשר ניתק) מתומללות, והופכות לתנועה שממתינה לאישור באתר.
@@ -17,6 +18,9 @@ export default async function (req) {
     const body = await req.json().catch(() => ({}));
     const caller = await getCaller(base44, body, secrets.get('IVR_API_KEY'));
     if (!caller.internal && !caller.isAdmin) return Response.json({ error: 'Forbidden' }, { status: 403 });
+
+    // צינתוקים של קו מילוי המקום שהמתינו לשעות המותרות או לניסיון חוזר
+    await flushRings(db).catch((e) => console.error('flushRings', e.message));
 
     const sttState = await getSttState(db);
     const mode = sttState.mode === 'gemini' ? 'gemini' : 'self';

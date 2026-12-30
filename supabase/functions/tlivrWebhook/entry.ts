@@ -6,11 +6,16 @@ import { transcribeRecording, looksLikeRecordingPath, recordingPath } from '../_
 import { getSttState, switchToYemot } from '../_shared/sttState.js';
 import * as flows from './flows.js';
 import * as extra from './extra.js';
+import { enter, gateHandle, gateKeepHandle } from './gate.js';
+import { WORK_HANDLERS } from './work.js';
 import { isRegisteredOwner } from '../_shared/phoneAccount.js';
 
 // כל שלב בשיחה נשמר בסשן עם שם פרמטר ייחודי (handler_seq),
 // כך שהפרמטרים שנצברים בשיחה לא מחזירים את המתקשר לשלב קודם.
 const HANDLERS = {
+  gate: gateHandle,
+  gateKeep: gateKeepHandle,
+  ...WORK_HANDLERS,
   main: flows.mainHandle,
   inputMode: flows.inputModeChoose,
   inputT9: flows.inputT9,
@@ -109,6 +114,12 @@ export default async function (req) {
       base44,
       db,
       phone: phone || callId,
+      hasPhone: !!phone,
+      callId,
+      workTerminal: secrets.get('WORK_CC_TERMINAL'),
+      // ערך נלווה לתשובה האחרונה, למשל FILEID_ של הקלטה
+      reply: (prefix) => p[prefix + session?.expect],
+      sendEmail: (m) => base44.asServiceRole.integrations.Core.SendEmail(m),
       ownerId,
       ownerIds: account.ownerIds.length ? account.ownerIds : [ownerId],
       settings,
@@ -206,8 +217,9 @@ export default async function (req) {
       return await flows.mainHandle(ctx, p.menuChoice);
     }
 
-    return await flows.mainMenu(ctx);
+    return await enter(ctx);
   } catch (error) {
+    console.error('tlivrWebhook', error);
     return say('אירעה שגיאה טכנית. אנא נסו מאוחר יותר.');
   }
 }

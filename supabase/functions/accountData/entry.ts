@@ -6,6 +6,7 @@ import { normalizePhone } from '../_shared/accountResolve.js';
 const OWNED = [
   'Transaction', 'Budget', 'FixedItem', 'AnnualExpense', 'Debt', 'SavingsGoal', 'UserSettings',
   'CustomCategory', 'CategoryRule', 'UserTask', 'Feedback', 'CallSession', 'IncomingFax', 'CoachAccess', 'CoachNote',
+  'WorkSeeker', 'WorkJob', 'WorkPayment',
 ];
 
 export default async function (req) {
