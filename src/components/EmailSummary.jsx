@@ -12,6 +12,7 @@ export default function EmailSummary({ transactions, month }) {
   const [email, setEmail] = useState('');
   const [sending, setSending] = useState(false);
   const [status, setStatus] = useState(null);
+  const [errorText, setErrorText] = useState('');
 
   const monthTxns = transactions.filter((t) => t.date && t.date.startsWith(month));
   const income = monthTxns.filter((t) => t.type === 'income').reduce((s, t) => s + (t.amount || 0), 0);
@@ -110,15 +111,17 @@ export default function EmailSummary({ transactions, month }) {
         </div>
       `;
 
-      await base44.integrations.Core.SendEmail({
+      const res = await base44.integrations.Core.SendEmail({
         to: email.trim(),
         subject: `סיכום חודשי — ${monthLabelStr}`,
         body: html,
       });
+      if (!res?.ok) throw new Error('שירות המייל עדיין לא הוגדר במערכת, ולכן הדוח לא נשלח.');
 
       setStatus('success');
     } catch (e) {
       console.error('Email error:', e);
+      setErrorText(/[\u0590-\u05FF]/.test(e?.message || '') ? e.message : 'שליחת המייל נכשלה. נסו שנית מאוחר יותר.');
       setStatus('error');
     } finally {
       setSending(false);
@@ -163,7 +166,7 @@ export default function EmailSummary({ transactions, month }) {
       {status === 'error' && (
         <div className="flex items-center gap-2 text-sm text-destructive">
           <AlertCircle className="w-4 h-4" />
-          <span>שליחת המייל נכשלה. נסה שנית מאוחר יותר.</span>
+          <span>{errorText}</span>
         </div>
       )}
     </div>

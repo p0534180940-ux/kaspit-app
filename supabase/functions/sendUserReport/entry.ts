@@ -25,12 +25,17 @@ export default async function (req) {
     if (channel === 'email') {
       const email = (caller.internal && body.email) || account.settings?.email;
       if (!email) return Response.json({ ok: false, reason: 'no_email' });
-      await base44.asServiceRole.integrations.Core.SendEmail({
-        to: email,
-        subject: `דוח כספית — ${report.monthLabel}`,
-        body: reportToHtml(report),
-        from_name: 'כספית',
-      });
+      try {
+        await base44.asServiceRole.integrations.Core.SendEmail({
+          to: email,
+          subject: `דוח כספית — ${report.monthLabel}`,
+          body: reportToHtml(report),
+          from_name: 'כספית',
+        });
+      } catch (e) {
+        // תשובה מסודרת, כדי שהקו ישמיע "השליחה נכשלה" ולא ייתקע
+        return Response.json({ ok: false, channel: 'email', reason: e.message });
+      }
       return Response.json({ ok: true, channel: 'email', to: email });
     }
 

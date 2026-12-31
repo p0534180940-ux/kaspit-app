@@ -80,6 +80,16 @@ function b64(bytes: Uint8Array) {
   return btoa(s);
 }
 
+// CSV מהבנקים מגיע לעתים בקידוד Windows-1255 או UTF-16
+function decodeText(bytes: Uint8Array) {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('windows-1255').decode(bytes);
+  }
+}
+
 async function fileParts(urls: string[] = []) {
   const parts = [];
   for (const u of urls) {
@@ -91,7 +101,8 @@ async function fileParts(urls: string[] = []) {
     const isSheet = /spreadsheet|ms-excel|text\/csv|officedocument\.spreadsheetml/.test(mime) || /\.(xlsx|xls|csv)$/.test(path);
     if (isSheet) {
       // Gemini לא קורא קבצי אקסל ישירות: ממירים כל גיליון לטקסט CSV
-      const wb = XLSX.read(bytes, { type: 'array', cellDates: true });
+      const binary = (bytes[0] === 0x50 && bytes[1] === 0x4b) || (bytes[0] === 0xd0 && bytes[1] === 0xcf);
+      const wb = binary ? XLSX.read(bytes, { type: 'array', cellDates: true }) : XLSX.read(decodeText(bytes), { type: 'string', raw: true });
       const text = wb.SheetNames.map((n) => `גיליון: ${n}\n` + XLSX.utils.sheet_to_csv(wb.Sheets[n], { dateNF: 'yyyy-mm-dd' })).join('\n\n');
       parts.push({ text: `תוכן הקובץ (CSV):\n${text.slice(0, 400000)}` });
       continue;
@@ -165,7 +176,11 @@ export async function gemini({ prompt, system, parts = [], schema, history, fast
       lastErr = `model ${model} not found`;
       continue;
     }
-    const j = await r.json();
+    const j = await r.json().catch(() => ({}));
+    if ([429, 500, 503].includes(r.status)) {
+      lastErr = j?.error?.message || `Gemini error ${r.status}`; // עומס או מכסה: מנסים את הדגם הבא
+      continue;
+    }
     if (!r.ok && body.generationConfig.thinkingConfig && /thinking/i.test(j?.error?.message || '')) {
       delete body.generationConfig.thinkingConfig; // דגם שלא מאפשר לכבות חשיבה
       lastErr = j?.error?.message;
@@ -216,8 +231,9 @@ async function sendEmail(p: any) {
   const { to, subject, body, from_name } = p;
   const key = Deno.env.get('RESEND_API_KEY');
   if (!key) {
-    console.log('SendEmail skipped (no RESEND_API_KEY):', to, subject);
-    return { ok: false, skipped: true };
+    // שגיאה ולא דילוג שקט: אחרת האתר והקו מודיעים שהמייל נשלח
+    console.error('SendEmail failed: RESEND_API_KEY missing');
+    throw new Error('שירות המייל עדיין לא הוגדר במערכת, ולכן ההודעה לא נשלחה.');
   }
   const from = `${from_name || 'כספית'} <${Deno.env.get('MAIL_FROM') || 'onboarding@resend.dev'}>`;
   const r = await fetch('https://api.resend.com/emails', {
@@ -225,7 +241,13 @@ async function sendEmail(p: any) {
     headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ from, to: Array.isArray(to) ? to : [to], subject, html: body }),
   });
-  if (!r.ok) throw new Error('SendEmail failed: ' + (await r.text()));
+  if (!r.ok) {
+    const detail = await r.text();
+    console.error('SendEmail failed:', r.status, detail);
+    // בלי דומיין מאומת Resend שולח רק לכתובת של בעל החשבון
+    if (r.status === 403) throw new Error('שירות המייל דחה את השליחה: יש לאמת דומיין ב-Resend ולהגדיר את MAIL_FROM.');
+    throw new Error(`שליחת המייל נכשלה (קוד ${r.status}).`);
+  }
   return { ok: true };
 }
 

@@ -64,8 +64,13 @@ async function sendCoachAlerts(db, send, today) {
       if (lines.length > 6) shown[5] = `ועוד ${lines.length - 5} משפחות`;
       const vars = { first_name: coach.full_name || coach.email, count: String(lines.length) };
       for (let i = 0; i < 6; i += 1) vars[`line_${i + 1}`] = shown[i] || '';
-      await send({ to: coach.email, template_name: 'CoachAlert', category: 'transactional', variables: vars });
-      sent += 1;
+      try {
+        await send({ to: coach.email, template_name: 'CoachAlert', category: 'transactional', variables: vars });
+        sent += 1;
+      } catch (e) {
+        console.error('CoachAlert failed:', e.message);
+        continue; // לא מסמנים כנשלח, כדי לנסות שוב מחר
+      }
     }
     for (const n of newKeys) await db.CoachAccess.update(n.id, { alert_key: n.key });
   }
