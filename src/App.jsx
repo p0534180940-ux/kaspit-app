@@ -24,6 +24,7 @@ import FixedItems from '@/pages/FixedItems';
 import PendingApprovals from '@/pages/PendingApprovals';
 import T9Guide from '@/pages/T9Guide';
 import SavingsGoals from '@/pages/SavingsGoals';
+import Upcoming from '@/pages/Upcoming';
 import IdentityGate from '@/components/IdentityGate';
 import Debts from '@/pages/Debts';
 import Coach from '@/pages/Coach';
@@ -76,6 +77,7 @@ const AuthenticatedApp = () => {
           <Route path="/admin" element={<Admin />} />
           <Route path="/t9-guide" element={<T9Guide />} />
           <Route path="/savings" element={<SavingsGoals />} />
+          <Route path="/upcoming" element={<Upcoming />} />
           <Route path="/debts" element={<Debts />} />
         </Route>
       </Route>
