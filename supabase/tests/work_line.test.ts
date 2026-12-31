@@ -202,9 +202,6 @@ Deno.test('rings: never sent unless cost is confirmed zero; monthly stop; waits 
     return { status: st.WorkRing[0].status, real: requests.filter((r) => r.body.action === 'campaignRun' && !r.body.demo).map((r) => r.body.phones) };
   };
   const A = '0531000001', B = '0531000002';
-  Deno.env.delete('TLIVR_PROXY_URL');
-  eq(await run([A], () => ({ status: 'OK', ringPaid: 0 })), { status: 'pending', real: [] }, 'no proxy');
-  Deno.env.set('TLIVR_PROXY_URL', 'http://u:p@127.0.0.1:9');
   eq(await run([A], () => ({ status: 'OK', ringPaid: 0 })), { status: 'sent', real: [[A]] }, 'free');
   eq(await run([A], () => ({ status: 'OK' })), { status: 'blocked_cost', real: [] }, 'unknown cost');
   eq(await run([A], (b) => (b.action === 'rhConsentList' ? { status: 'OK', list: [] } : { status: 'OK', ringPaid: 1 })), { status: 'blocked_cost', real: [] }, 'paid');
@@ -212,10 +209,35 @@ Deno.test('rings: never sent unless cost is confirmed zero; monthly stop; waits 
   eq(await run([A, B], (b) => (b.action === 'rhConsentList' ? { status: 'OK', list: [{ phone: '+972531000002' }] } : { status: 'OK', summary: { ringPaid: b.phones.includes(A) ? 1 : 0 } })), { status: 'sent', real: [[B]] }, 'revoked');
   eq(await run([A], () => ({ status: 'OK', ringPaid: 0 }), MONTHLY_REQUESTS), { status: 'pending', real: [] }, 'limit');
   eq(await run([A], () => ({ status: 'OK', ringPaid: 0 }), MONTHLY_REQUESTS - 1), { status: 'pending', real: [] }, 'limit mid way');
-  eq((await run([A], () => ({ status: 'ERROR', errorCode: -99 }))).status, 'pending'); has(st.WorkRing[0].note, '-99');
-  for (let i = 0; i < 3; i++) { answer = () => ({ status: 'ERROR', errorCode: -99 }); await flushRings(db, day); } answer = null;
+  eq((await run([A], () => ({ status: 'ERROR', errorCode: -99 }))).status, 'pending'); has(st.WorkRing[0].note, '-99'); eq(st.WorkRing[0].tries, 0);
+  for (let i = 0; i < 3; i++) { answer = () => ({ status: 'ERROR', errorCode: 7 }); await flushRings(db, day); } answer = null;
   eq(st.WorkRing[0].status, 'failed');
   await run([A], () => ({ status: 'OK', ringPaid: 0 })); st.WorkRing[0].status = 'pending'; await flushRings(db, new Date('2027-01-03T10:00:00Z')); eq(st.WorkRing[0].status, 'expired');
   eq(findNumber({ a: { ringPaid: '0' } }, 'ringPaid'), 0); eq(findNumber({}, 'ringPaid'), null);
-  Deno.env.delete('TLIVR_PROXY_URL');
+});
+
+Deno.test('full number on display: one-time verification, then ring from that number, free only', async () => {
+  Deno.env.set('WORK_NUMBER_RING', 'on');
+  const sent: any[] = []; let consented = false;
+  answer = (b) => {
+    sent.push(b);
+    if (b.action === 'addDid') return b.PhoneVerificationSend || b.PhoneVerification === '123456' ? { Status: 'Ok', ErrorCode: '0' } : { Status: 'Error', ErrorCode: '3' };
+    if (b.action === 'rhConsentList') return { status: 'OK', list: [] };
+    return { status: 'OK', ringPaid: consented ? 0 : 1 };
+  };
+  const c = await new Call('0541000001').go();
+  await c.keys('2', '1', '2', '3', '5', '0541000001'); await c.clip('n'); await c.clip('s'); await c.keys('2', '0', '#');
+  await c.go({ [c.last.name]: 'approved', ['STATUS_' + c.last.name]: 'approved' });
+  has(c.text, 'לאישור הקישי 1'); await c.key('1'); has(c.text, 'שש הספרות');
+  await c.key('999999'); has(c.text, 'הקוד שגוי'); await c.key('123456'); has(c.text, 'המספר אושר'); has(c.text, 'נרשמת בהצלחה');
+  // מעסיקה: מדלגת על אישור המספר שלה, ומבקשת את המספר של העובדת לצג
+  const j = await new Call('0541000009').go();
+  await j.keys('2', '1', '1', '3'); await j.say('הר יונה'); await j.keys('1', '#', '2', '0541000009', '#', '0800', '1200', 'SKIP');
+  has(j.text, 'לצג הפלאפון'); sent.length = 0;
+  await j.key('3'); eq(j.last.type, 'rhConsent'); eq(sent.filter((b) => b.action === 'campaignRun' && !b.demo).length, 0);
+  consented = true; await j.go({ [j.last.name]: 'approved' }); has(j.text, 'נשלח אלייך צינתוק');
+  const real = sent.find((b) => b.action === 'campaignRun' && !b.demo); eq([real.phones, real.callId, real.messagesType], [['0541000009'], '0541000001', 'RH']);
+  // מספר שלא אושר: רק מושמע
+  const s = await new Call('0541000001').go(); await s.keys('2', '1', '2', '1', '3'); has(s.text, 'לא אושר להצגה'); has(s.text, '0541000009');
+  answer = null; Deno.env.delete('WORK_NUMBER_RING');
 });

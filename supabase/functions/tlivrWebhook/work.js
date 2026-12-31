@@ -6,7 +6,7 @@ import { isValidEmail, spellEmail } from '../_shared/emailParse.js';
 import {
   PROFESSIONS, SPECIAL_ROLES, LANGUAGES, DAYS, REGIONS, cityLabel, cleanCity, findCity, pickMany, parseTime, isMatch,
 } from '../_shared/workMatch.js';
-import { queueRings, flushRings, ringLastDigits, numberRingOn } from '../_shared/workRing.js';
+import { queueRings, flushRings, numberRingOn, isVerified, sendVerification, confirmVerification, ringFrom } from '../_shared/workRing.js';
 
 export const FEE = 10;
 const MAX_RESULTS = 50;
@@ -224,16 +224,57 @@ async function seekMoreRec(ctx) {
 
 // אישור הצינתוקים מתבצע במודול הרשמי של המרכזיה, וכך הצינתוק מותר וללא עלות
 function seekConsent(ctx) {
-  if (!ctx.hasPhone) return seekSave(ctx, '');
+  if (!ctx.hasPhone) return seekConsentSave(ctx, '');
   return ctx.ask('wsConsent', (name) => [
     { type: 'simpleMessage', files: [t('כדי לקבל צינתוק כשנכנסת הצעה מתאימה, יש לאשר קבלת צינתוקים.')] },
     { type: 'rhConsent', name, times: 2 },
   ]);
 }
 
-async function seekSave(ctx, v) {
+async function seekConsentSave(ctx, v) {
+  const st = ctx.reply('STATUS_');
+  set(ctx, { ring: ctx.hasPhone && st !== 'blocked' && (['approved', 'already'].includes(v) || st === 'approved') });
+  return offerShow(ctx, 'seek');
+}
+
+// ---------- אימות חד פעמי, כדי שהמספר המלא יופיע בצג של מי שמבקשת אותו ----------
+const afterShow = (ctx, prefix = '') => (ctx.data.next === 'job' ? jobHour(ctx, 'wjStart', prefix) : seekSave(ctx, prefix));
+
+async function offerShow(ctx, next) {
+  set(ctx, { next });
+  if (!numberRingOn() || (await isVerified(ctx.db, ctx.data.contact))) return afterShow(ctx);
+  return choose(ctx, 'wkShow', '1,#', 'כדי שהמספר שלך יופיע בצג של מי שמבקשת אותו, יש לאשר אותו פעם אחת. לאישור הקישי 1. לדילוג הקישי סולמית.', 2);
+}
+
+async function showPick(ctx, v) {
+  if (v !== '1') return afterShow(ctx);
+  const res = await sendVerification(ctx.db, ctx.data.contact);
+  if (!res.ok) {
+    console.error('addDid send failed:', res.reason);
+    return afterShow(ctx, 'לא ניתן לאשר את המספר כעת. ');
+  }
+  return askShowCode(ctx, 'ברגעים אלו נכנסת שיחה למספר שהקשת. אין צורך לענות. ');
+}
+
+function askShowCode(ctx, prefix) {
+  return digits(ctx, 'wkShowCode', `${prefix}הקישי את שש הספרות האחרונות של המספר שמופיע בצג. לדילוג הקישי סולמית.`, 6, 6);
+}
+
+async function showCode(ctx, v) {
+  const code = onlyDigits(v);
+  if (code.length !== 6) return afterShow(ctx);
+  const res = await confirmVerification(ctx.db, ctx.data.contact, code);
+  if (res.ok) return afterShow(ctx, 'המספר אושר. ');
+  if (!ctx.data.codeRetry) {
+    set(ctx, { codeRetry: true });
+    return askShowCode(ctx, 'הקוד שגוי. ');
+  }
+  return afterShow(ctx, 'המספר לא אושר. ');
+}
+
+async function seekSave(ctx, prefix = '') {
   const d = ctx.data;
-  const ring = ctx.hasPhone && ctx.reply('STATUS_') !== 'blocked' && (['approved', 'already'].includes(v) || ctx.reply('STATUS_') === 'approved');
+  const ring = !!d.ring;
   const row = {
     owner_id: ctx.ownerId, phone: ctx.hasPhone ? ctx.phone : '', kind: d.kind, active: true, ring,
     professions: d.professions, region: d.region, scope: d.scope, city: d.city || '', city_text: d.city_text || '',
@@ -242,7 +283,7 @@ async function seekSave(ctx, v) {
   };
   const mine = await mySeeker(ctx);
   const saved = mine ? await ctx.db.WorkSeeker.update(mine.id, row) : await ctx.db.WorkSeeker.create(row);
-  return showJobs(ctx, saved, `נרשמת בהצלחה. ${ring ? 'כשתיכנס הצעה מתאימה תקבלי צינתוק. ' : ''}`);
+  return showJobs(ctx, saved, `${prefix}נרשמת בהצלחה. ${ring ? 'כשתיכנס הצעה מתאימה תקבלי צינתוק. ' : ''}`);
 }
 
 // ---------- חיפוש ממלאת מקום / עובדת ----------
@@ -328,7 +369,7 @@ async function jobPhoneSave(ctx, v) {
   const contact = onlyDigits(v);
   if (!/^0\d{8,9}$/.test(contact)) return retry(ctx, 'jphone', (p) => jobPhone(ctx, p));
   set(ctx, { contact, contact_clip: '' });
-  return jobHour(ctx, 'wjStart');
+  return offerShow(ctx, 'job');
 }
 
 async function jobContactRec(ctx) {
@@ -449,13 +490,24 @@ async function tellNumber(ctx, byRing) {
   if (!row.contact) return resultMenu(ctx, ['לא הוקש מספר פלאפון. ליצירת קשר:', clip(row.contact_clip)]);
   const full = ['מספר הפלאפון הוא:', { digits: row.contact }];
   if (!byRing) return resultMenu(ctx, [...full, 'שוב:', { digits: row.contact }]);
-  const res = ctx.hasPhone ? await ringLastDigits(ctx.db, ctx.phone, row.contact) : { ok: false };
-  // המרכזיה מאפשרת להציג בצג 6 ספרות בלבד, ולכן תחילת המספר נאמרת בקול
-  if (res.ok) {
-    return resultMenu(ctx, ['נשלח אלייך צינתוק. שש הספרות האחרונות שבצג הן סוף המספר. תחילת המספר היא:', { digits: row.contact.slice(0, -6) }]);
+  if (!ctx.hasPhone || !(await isVerified(ctx.db, row.contact))) {
+    return resultMenu(ctx, ['מספר זה לא אושר להצגה בצג.', ...full]);
   }
+  const res = await ringFrom(ctx.db, ctx.phone, row.contact);
+  if (res.ok) return resultMenu(ctx, ['נשלח אלייך צינתוק מהמספר המבוקש. הוא יישמר בשיחות שלא נענו.']);
+  // צינתוק חינם רק למי שאישרה: מאשרים בהקשה אחת וממשיכים
+  if (res.paid && !ctx.data.askedConsent) {
+    set(ctx, { askedConsent: true });
+    return ctx.ask('wkConsent', (name) => [
+      { type: 'simpleMessage', files: [t('כדי לקבל את המספר לצג, יש לאשר פעם אחת קבלת צינתוקים.')] },
+      { type: 'rhConsent', name, times: 2 },
+    ]);
+  }
+  if (res.reason) console.error('number ring failed:', res.reason);
   return resultMenu(ctx, ['לא ניתן לשלוח צינתוק כעת.', ...full]);
 }
+
+const consentThenRing = (ctx, v) => tellNumber(ctx, ['approved', 'already'].includes(v));
 
 // ---------- מייל ----------
 function mailStart(ctx) {
@@ -503,7 +555,7 @@ async function mailSend(ctx, to) {
 export const WORK_HANDLERS = {
   wkMain: mainPick, wkSide: sidePick, wkMine: minePick, wkPaid: paid, wkResult: resultPick, wkMail: mailKeys, wkMailOk: mailOk,
   wsProf: seekProf, wsRegion: seekRegion, wsCity: seekCity, wsOther: seekOther, wsPhone: seekPhoneSave, wsName: seekName,
-  wsSector: seekSector, wsLang: seekLang, wsLangRec: seekLangRec, wsDays: seekDaysSave, wsMore: seekMore, wsMoreRec: seekMoreRec, wsConsent: seekSave,
+  wsSector: seekSector, wsLang: seekLang, wsLangRec: seekLangRec, wsDays: seekDaysSave, wsMore: seekMore, wsMoreRec: seekMoreRec, wsConsent: seekConsentSave, wkShow: showPick, wkShowCode: showCode, wkConsent: consentThenRing,
   wjProf: jobProf, wjRole: jobRole, wjCity: jobCitySave, wjCityOk: jobCityOk, wjRegion: jobRegion, wjStreet: jobStreetPick,
   wjStreetRec: jobStreetRec, wjLang: jobLang, wjLangRec: jobLangRec, wjPhone: jobPhoneSave, wjContactRec: jobContactRec,
   wjStart: jobStart, wjEnd: jobEnd, wjSum: jobSave,
