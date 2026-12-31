@@ -180,13 +180,46 @@ export function parseStatementPages(pages) {
   return rows;
 }
 
-export async function readPdfStatement(file) {
-  try {
-    const pages = await pdfLines(file);
-    if (!pages.some((p) => p.length > 10)) return null; // PDF סרוק (תמונה) - צריך AI
-    return parseStatementPages(pages);
-  } catch (e) {
-    console.warn('קריאת PDF מקומית נכשלה, עוברים ל-AI', e);
-    return null;
+const PAGES_PER_TEXT = 4;
+const PAGES_PER_IMAGE = 2;
+
+// מחזיר { rows } אם הקובץ נקרא ישירות, אחרת { chunks } לקריאת AI בקבוצות עמודים.
+// upload: מעלה תמונה ומחזיר קישור (נדרש רק ל-PDF סרוק)
+export async function readPdf(file, upload) {
+  const pages = await pdfLines(file);
+  const hasText = pages.filter((p) => p.length > 10).length >= pages.length / 2;
+  if (hasText) {
+    const rows = parseStatementPages(pages);
+    if (rows) return { rows };
   }
+  const size = hasText ? PAGES_PER_TEXT : PAGES_PER_IMAGE;
+  const chunks = [];
+  for (let i = 0; i < pages.length; i += size) {
+    const from = i + 1;
+    const to = Math.min(i + size, pages.length);
+    if (hasText) {
+      const text = pages.slice(i, to).map((p) => toLines(p).map((l) => [...l.cells].reverse().map((c) => c.text).join(' | ')).join('\n')).join('\n\n');
+      chunks.push({ from, to, text });
+    } else {
+      chunks.push({ from, to, images: () => Promise.all(Array.from({ length: to - i }, (_, k) => renderPage(file, from + k).then(upload))) });
+    }
+  }
+  return { chunks };
+}
+
+const docs = new WeakMap();
+async function renderPage(file, n) {
+  if (!docs.has(file)) {
+    docs.set(file, (async () => (await loadPdfjs()).getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise)());
+  }
+  const page = await (await docs.get(file)).getPage(n);
+  const base = page.getViewport({ scale: 1 });
+  const viewport = page.getViewport({ scale: Math.min(3, 1700 / base.width) });
+  const canvas = document.createElement('canvas');
+  canvas.width = viewport.width;
+  canvas.height = viewport.height;
+  await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+  const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.8));
+  canvas.width = 0; // משחרר זיכרון בטלפון
+  return new File([blob], `page-${n}.jpg`, { type: 'image/jpeg' });
 }

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { base44 } from '@/api/base44Client';
+import { debounced } from '@/lib/debounce';
 import { useUserIdentity } from '@/lib/userIdentity';
 import { Printer, ChevronLeft } from 'lucide-react';
 
@@ -28,8 +29,9 @@ export default function PendingFaxWidget() {
 
   useEffect(() => {
     if (!ownerId) return;
-    const unsubscribe = base44.entities.Transaction.subscribe(() => load());
-    return unsubscribe;
+    const reload = debounced(load);
+    const unsubscribe = base44.entities.Transaction.subscribe(reload);
+    return () => { reload.cancel(); unsubscribe(); };
   }, [ownerId, load]);
 
   if (!count) return null;

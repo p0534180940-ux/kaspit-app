@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { base44 } from '@/api/base44Client';
+import { debounced } from '@/lib/debounce';
 import { useUserIdentity } from '@/lib/userIdentity';
 import { ensureFaxCode } from '@/lib/faxCode';
 import PendingTransactionCard from '@/components/pending/PendingTransactionCard';
@@ -41,8 +42,9 @@ export default function PendingApprovals() {
 
   useEffect(() => {
     if (!ownerId) return;
-    const unsubscribe = base44.entities.Transaction.subscribe(() => load());
-    return unsubscribe;
+    const reload = debounced(load);
+    const unsubscribe = base44.entities.Transaction.subscribe(reload);
+    return () => { reload.cancel(); unsubscribe(); };
   }, [ownerId, load]);
 
   const approveAll = async () => {

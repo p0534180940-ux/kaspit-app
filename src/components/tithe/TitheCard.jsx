@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { base44 } from '@/api/base44Client';
+import { debounced } from '@/lib/debounce';
 import { useUserIdentity } from '@/lib/userIdentity';
 import { onlyConfirmed } from '@/lib/txnStatus';
 import { computeTithe } from '@/lib/tithe';
@@ -34,7 +35,7 @@ export default function TitheCard() {
     const s = rows[0] || null;
     setSettings(s);
     if (s?.tithe_enabled) {
-      const all = await base44.entities.Transaction.filter({ owner_id: ownerId }, '-date', 3000);
+      const all = await base44.entities.Transaction.filter({ owner_id: ownerId }, '-date', 20000);
       const confirmed = onlyConfirmed(all.items || all);
       setTxns(confirmed);
       await runSync(ownerId, confirmed, s);
@@ -45,7 +46,9 @@ export default function TitheCard() {
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     if (!ownerId) return;
-    return base44.entities.Transaction.subscribe(() => load());
+    const reload = debounced(load);
+    const unsubscribe = base44.entities.Transaction.subscribe(reload);
+    return () => { reload.cancel(); unsubscribe(); };
   }, [ownerId, load]);
 
   if (!loaded) return null;

@@ -22,6 +22,7 @@ function downloadTemplate() {
 }
 
 const UI_FLAGS = ['_removed', 'skip', 'review', 'dupNote', 'suspicious', 'needsClarify'];
+const PAGE = 50; // הצגת אלפי שורות יחד תוקעת את הטלפון
 const money = (n) => Math.round(n).toLocaleString('he-IL');
 
 function Centered({ children }) {
@@ -32,7 +33,9 @@ export default function ExcelImport({ onImported }) {
   const [open, setOpen] = useState(false);
   const [stage, setStage] = useState('idle');
   const [rows, setRows] = useState([]);
-  const [notes, setNotes] = useState({ summaryDropped: 0 });
+  const [notes, setNotes] = useState({ summaryDropped: 0, problems: [] });
+  const [progress, setProgress] = useState('');
+  const [shown, setShown] = useState(PAGE);
   const [error, setError] = useState('');
   const [fileName, setFileName] = useState('');
   const { identity } = useUserIdentity();
@@ -52,35 +55,47 @@ export default function ExcelImport({ onImported }) {
     saveRule(identity, name, category, 'expense');
   };
 
-  const handleFile = async (file) => {
-    if (!file || !identity) return;
-    setFileName(file.name);
+  const handleFiles = async (files) => {
+    if (!files.length || !identity) return;
+    setFileName(files.map((f) => f.name).join(', '));
     setStage('extracting');
     setError('');
+    setProgress('');
+    setShown(PAGE);
     setOpen(true);
-    try {
-      const hash = await fileHash(file);
-      const prev = await findPreviousImport(identity, hash);
-      if (prev) {
-        setError('הקובץ הזה כבר יובא בעבר, ולכן לא יובא שוב. כדי לייבא אותו מחדש מחקו תחילה את הייבוא הקודם.');
-        setStage('error');
-        return;
+    const all = [];
+    const problems = [];
+    const hashes = new Set();
+    let summaryDropped = 0;
+    for (const [i, file] of files.entries()) {
+      const label = files.length > 1 ? `קובץ ${i + 1} מתוך ${files.length}` : '';
+      setProgress(label);
+      try {
+        const hash = await fileHash(file);
+        if (hashes.has(hash) || (await findPreviousImport(identity, hash))) {
+          problems.push(`${file.name}: כבר יובא בעבר ולכן דולג. כדי לייבא אותו מחדש מחקו תחילה את הייבוא הקודם.`);
+          continue;
+        }
+        hashes.add(hash);
+        const { receipt, raw, failedPages = [] } = await extractRaw(file, (done, total) =>
+          setProgress(`${label ? label + ' · ' : ''}נקראו ${done} מתוך ${total} חלקים`));
+        const result = await buildRows(raw, { identity, fileName: file.name, hash, receipt, alsoExisting: all.filter((r) => !r.skip) });
+        summaryDropped += result.summaryDropped;
+        if (!result.rows.length) problems.push(`${file.name}: לא נמצאו שורות תקינות. ודאו שיש תאריך, תיאור וסכום.`);
+        if (failedPages.length) problems.push(`${file.name}: עמודים ${failedPages.join(', ')} לא נקראו, והתנועות שבהם חסרות.`);
+        for (const r of result.rows) all.push(r);
+      } catch (e) {
+        problems.push(`${file.name}: ${e?.message || 'שגיאה בעיבוד הקובץ'}`);
       }
-      const { receipt, raw } = await extractRaw(file);
-      setStage('categorizing');
-      const result = await buildRows(raw, { identity, fileName: file.name, hash, receipt });
-      if (!result.rows.length) {
-        setError('לא נמצאו שורות תקינות. ודאו שיש עמודות תאריך, תיאור וסכום.');
-        setStage('error');
-        return;
-      }
-      setNotes({ summaryDropped: result.summaryDropped });
-      setRows(result.rows);
-      setStage('preview');
-    } catch (e) {
-      setError(e?.message || 'שגיאה בעיבוד הקובץ');
-      setStage('error');
     }
+    if (!all.length) {
+      setError(problems.join('\n') || 'לא נמצאו עסקאות');
+      setStage('error');
+      return;
+    }
+    setNotes({ summaryDropped, problems });
+    setRows(all);
+    setStage('preview');
   };
 
   const active = rows.filter((r) => !r._removed && !r.skip);
@@ -98,19 +113,27 @@ export default function ExcelImport({ onImported }) {
         setStage('error');
         return;
       }
-      const created = await base44.entities.Transaction.bulkCreate(toCreate);
-      let list = Array.isArray(created) ? created : (created?.items || created?.records || []);
-      if (!list.length) {
-        const recent = await base44.entities.Transaction.filter({ owner_id: identity }, { sort: '-created_date', limit: toCreate.length });
-        list = recent.items || [];
+      try {
+        for (let i = 0; i < toCreate.length; i += 500) {
+          setProgress(`${i} מתוך ${toCreate.length}`);
+          await base44.entities.Transaction.bulkCreate(toCreate.slice(i, i + 500));
+        }
+      } catch (e) {
+        // שמירה חלקית מתבטלת, כדי שאפשר יהיה לנסות שוב בלי כפילויות
+        for (const h of new Set(toCreate.map((r) => r.file_hash))) {
+          await base44.entities.Transaction.deleteMany({ owner_id: identity, file_hash: h }).catch(() => {});
+        }
+        throw e;
       }
-      const ids = list.map((r) => r.id).filter(Boolean);
-      if (ids.length) {
-        const info = { id: Date.now().toString(), fileName, ids, count: ids.length, date: new Date().toISOString() };
-        const updated = [info, ...imports];
-        localStorage.setItem(importsStorageKey, JSON.stringify(updated));
-        setImports(updated);
+      const byFile = new Map();
+      for (const r of toCreate) {
+        const f = byFile.get(r.file_hash) || { id: r.file_hash, hash: r.file_hash, fileName: r.source_file, count: 0, date: new Date().toISOString() };
+        f.count++;
+        byFile.set(r.file_hash, f);
       }
+      const updated = [...byFile.values(), ...imports];
+      setImports(updated);
+      try { localStorage.setItem(importsStorageKey, JSON.stringify(updated)); } catch { /* אחסון מלא: הייבוא עצמו נשמר */ }
       setStage('done');
       if (onImported) onImported();
     } catch (e) {
@@ -120,10 +143,15 @@ export default function ExcelImport({ onImported }) {
   };
 
   const undoImport = async (imp) => {
-    if (!imp?.ids?.length || deletingId) return;
+    if ((!imp?.hash && !imp?.ids?.length) || deletingId) return;
     setDeletingId(imp.id);
     try {
-      await base44.entities.Transaction.deleteMany({ id: { $in: imp.ids } });
+      if (imp.hash) await base44.entities.Transaction.deleteMany({ owner_id: identity, file_hash: imp.hash });
+      else {
+        for (let i = 0; i < imp.ids.length; i += 100) {
+          await base44.entities.Transaction.deleteMany({ id: { $in: imp.ids.slice(i, i + 100) } });
+        }
+      }
       const updated = imports.filter((i) => i.id !== imp.id);
       localStorage.setItem(importsStorageKey, JSON.stringify(updated));
       setImports(updated);
@@ -146,20 +174,21 @@ export default function ExcelImport({ onImported }) {
   const suspiciousCount = rows.filter((r) => !r._removed && r.suspicious).length;
 
   const pick = (ref) => (e) => {
-    if (e.target.files?.[0]) handleFile(e.target.files[0]);
+    const files = [...(e.target.files || [])];
+    if (files.length) handleFiles(files);
     e.target.value = '';
   };
 
   return (
     <div className="space-y-2">
-      <input ref={inputRef} type="file" accept=".xlsx,.xls,.csv,.pdf,.docx" className="hidden" onChange={pick()} />
+      <input ref={inputRef} type="file" multiple accept=".xlsx,.xls,.csv,.pdf,.docx" className="hidden" onChange={pick()} />
       <input ref={receiptRef} type="file" accept="image/*" className="hidden" onChange={pick()} />
       <button
         onClick={() => inputRef.current?.click()}
         className="w-full flex items-center justify-center gap-2 h-12 rounded-xl border border-border bg-card text-foreground font-semibold text-sm hover:bg-muted/40 active:scale-[0.98] transition-all"
       >
         <FileSpreadsheet className="w-4 h-4 text-primary" />
-        ייבוא מקובץ (אקסל / PDF)
+        ייבוא מקבצים (אקסל / PDF), גם כמה יחד
       </button>
       <button
         onClick={() => receiptRef.current?.click()}
@@ -206,14 +235,8 @@ export default function ExcelImport({ onImported }) {
             <Centered>
               <Loader2 className="w-8 h-8 animate-spin text-primary" />
               <p className="text-sm font-medium">קורא את הקובץ...</p>
+              <p className="text-xs text-muted-foreground">{progress}</p>
               <p className="text-xs text-muted-foreground truncate max-w-full" dir="ltr">{fileName}</p>
-            </Centered>
-          )}
-
-          {stage === 'categorizing' && (
-            <Centered>
-              <Sparkles className="w-8 h-8 text-primary animate-pulse" />
-              <p className="text-sm font-medium">מסווג ובודק כפילויות...</p>
             </Centered>
           )}
 
@@ -226,6 +249,12 @@ export default function ExcelImport({ onImported }) {
                   {notes.summaryDropped > 0 && ` ${notes.summaryDropped} שורות סיכום, או שורות בלי תאריך או בלי סכום בשקלים, לא נכללו.`}
                 </span>
               </div>
+              {notes.problems?.length > 0 && (
+                <div className="flex items-start gap-2 text-xs text-destructive bg-destructive/10 rounded-lg p-2 ring-1 ring-destructive/30">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  <span className="whitespace-pre-line">{notes.problems.join('\n')}</span>
+                </div>
+              )}
               {skipCount > 0 && (
                 <div className="flex items-center gap-2 text-xs text-expense bg-expense/10 rounded-lg p-2 ring-1 ring-expense/30">
                   <Copy className="w-3.5 h-3.5 shrink-0" />
@@ -258,7 +287,12 @@ export default function ExcelImport({ onImported }) {
                 </span>
               </div>
               <div className="space-y-2 max-h-[40vh] overflow-y-auto">
-                {rows.map((r, i) => (r._removed ? null : <PreviewRow key={i} row={r} index={i} onUpdate={updateRow} />))}
+                {rows.slice(0, shown).map((r, i) => (r._removed ? null : <PreviewRow key={i} row={r} index={i} onUpdate={updateRow} />))}
+                {rows.length > shown && (
+                  <button onClick={() => setShown((n) => n + PAGE)} className="w-full h-9 rounded-lg border border-border text-xs font-medium hover:bg-muted/40">
+                    הצג עוד (מוצגות {shown} מתוך {rows.length}, וכולן ייובאו)
+                  </button>
+                )}
               </div>
               <div className="flex gap-2 pt-1">
                 <button onClick={confirmImport} className="flex-1 h-10 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90">
@@ -272,7 +306,7 @@ export default function ExcelImport({ onImported }) {
           {stage === 'saving' && (
             <Centered>
               <Loader2 className="w-8 h-8 animate-spin text-primary" />
-              <p className="text-sm font-medium">שומר עסקאות...</p>
+              <p className="text-sm font-medium">שומר עסקאות... {progress}</p>
             </Centered>
           )}
 
@@ -294,7 +328,7 @@ export default function ExcelImport({ onImported }) {
               <div className="w-14 h-14 rounded-full bg-destructive/10 flex items-center justify-center">
                 <AlertCircle className="w-8 h-8 text-destructive" />
               </div>
-              <p className="text-sm font-medium text-center px-4">{error}</p>
+              <p className="text-sm font-medium text-center px-4 whitespace-pre-line">{error}</p>
               <button onClick={reset} className="mt-2 h-10 px-6 rounded-lg border border-border text-sm font-medium hover:bg-muted/40">
                 נסה שנית
               </button>

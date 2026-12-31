@@ -10,6 +10,15 @@ serve(async (req) => {
   if (!fn || !['InvokeLLM', 'TranscribeAudio', 'ExtractDataFromUploadedFile', 'SendEmail'].includes(op)) {
     return Response.json({ error: 'unknown op' }, { status: 400 });
   }
+  if (op === 'SendEmail') {
+    // כל רשום יכול לשלוח דוח, ולכן מגבלה יומית מגינה על תיבת השולח מניצול לספאם
+    const day = new Date().toISOString().slice(0, 10);
+    const logs = (base44.asServiceRole.entities as any).MailLog;
+    if ((await logs.count({ user_id: user.id, day })) >= 10) {
+      return Response.json({ error: 'הגעתם למגבלת 10 מיילים ליום. נסו שוב מחר.' }, { status: 429 });
+    }
+    await logs.create({ user_id: user.id, day });
+  }
   const out = await fn(params || {});
   return Response.json(out ?? null);
 });

@@ -53,14 +53,14 @@ function readRow(row, cols) {
   return { ...base, amount: '' };
 }
 
-export function parseSheetRows(sheets) {
+export function parseSheetRows(sheets, fixedCols = null) {
   const out = [];
   let candidates = 0;
   let good = 0;
   for (const rows of sheets) {
-    let cols = null;
+    let cols = fixedCols;
     for (const row of rows) {
-      const h = findHeader(row);
+      const h = fixedCols ? null : findHeader(row);
       if (h) { cols = h; continue; }
       if (!cols) continue;
       const r = readRow(row, cols);
@@ -87,22 +87,14 @@ export function decodeText(bytes) {
   }
 }
 
-export async function readSheetBytes(bytes) {
+export async function sheetsFromBytes(bytes) {
   const XLSX = await import('xlsx');
   // אקסל אמיתי מתחיל ב-PK (xlsx) או D0CF (xls). כל השאר הוא טקסט: CSV, או טבלת HTML עם סיומת xls
   const binary = (bytes[0] === 0x50 && bytes[1] === 0x4b) || (bytes[0] === 0xd0 && bytes[1] === 0xcf);
   const wb = binary
     ? XLSX.read(bytes, { type: 'array' })
     : XLSX.read(decodeText(bytes), { type: 'string', raw: true });
-  const sheets = wb.SheetNames.map((n) => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '' }));
-  return parseSheetRows(sheets);
+  return wb.SheetNames.map((n) => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '' }));
 }
 
-export async function readSheetStatement(file) {
-  try {
-    return await readSheetBytes(new Uint8Array(await file.arrayBuffer()));
-  } catch (e) {
-    console.warn('קריאת הגיליון בדפדפן נכשלה, עוברים ל-AI', e);
-    return null;
-  }
-}
+export const readSheetBytes = async (bytes) => parseSheetRows(await sheetsFromBytes(bytes));

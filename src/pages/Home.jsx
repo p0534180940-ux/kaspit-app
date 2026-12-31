@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { base44 } from '@/api/base44Client';
+import { debounced } from '@/lib/debounce';
 import { useUserIdentity } from '@/lib/userIdentity';
 import { monthKey } from '@/lib/format';
 import QuickAddForm from '@/components/QuickAddForm';
@@ -39,9 +40,9 @@ export default function Home() {
     setLoading(true);
     try {
       const all = await base44.entities.Transaction.filter(
-        { owner_id: ownerId },
+        { owner_id: ownerId, date: { $gte: `${month}-01`, $lte: `${month}-31` } },
         '-date',
-        1000
+        5000
       );
       setTransactions(onlyConfirmed(all).filter((t) => t.date && t.date.startsWith(month)));
     } catch (e) {
@@ -58,10 +59,9 @@ export default function Home() {
   // Realtime: refresh when transactions change anywhere (e.g. Budget page)
   useEffect(() => {
     if (!ownerId) return;
-    const unsubscribe = base44.entities.Transaction.subscribe(() => {
-      load();
-    });
-    return unsubscribe;
+    const reload = debounced(load);
+    const unsubscribe = base44.entities.Transaction.subscribe(reload);
+    return () => { reload.cancel(); unsubscribe(); };
   }, [ownerId, load]);
 
   const income = transactions

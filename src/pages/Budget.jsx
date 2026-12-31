@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { base44 } from '@/api/base44Client';
+import { debounced } from '@/lib/debounce';
 import { useUserIdentity } from '@/lib/userIdentity';
 import { formatCurrency, monthKey, monthLabelBoth } from '@/lib/format';
 import { getGroupedCategories, getCategory, MIGRATION_MAP, isSpend } from '@/lib/categories';
@@ -136,7 +137,7 @@ export default function Budget() {
     try {
       const [budgets, txns] = await Promise.all([
         base44.entities.Budget.filter({ owner_id: ownerId, month }),
-        base44.entities.Transaction.filter({ owner_id: ownerId }, '-date', 2000),
+        base44.entities.Transaction.filter({ owner_id: ownerId, date: { $gte: `${month}-01`, $lte: `${month}-31` } }, '-date', 5000),
       ]);
       setBudgetRecords(budgets);
       setTransactions(onlyConfirmed(txns).filter((t) => t.date && t.date.startsWith(month)));
@@ -152,10 +153,9 @@ export default function Budget() {
   // Realtime: refresh when transactions change anywhere (e.g. Home page)
   useEffect(() => {
     if (!ownerId) return;
-    const unsubscribe = base44.entities.Transaction.subscribe(() => {
-      load(true);
-    });
-    return unsubscribe;
+    const reload = debounced(() => load(true));
+    const unsubscribe = base44.entities.Transaction.subscribe(reload);
+    return () => { reload.cancel(); unsubscribe(); };
   }, [ownerId, load]);
 
   const plannedMap = {};

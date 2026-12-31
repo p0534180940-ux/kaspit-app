@@ -14,12 +14,16 @@
 2. **צינתוקים:** אישור כתובת ה-IP של השרת באזור האישי, "אבטחת API". לשרתי Supabase אין כתובת קבועה, ולכן ייתכן שיידרש שרת ביניים, שכתובתו מוגדרת בסוד `TLIVR_API_BASE`. צינתוק שנכשל נשמר ב-`WorkRing` עם הסיבה.
 
 ### בדיקות
-`deno test -A --no-check --no-lock --import-map supabase/tests/import_map.json supabase/tests/`
+`deno test -A --no-check --no-lock --node-modules-dir=none --import-map supabase/tests/import_map.json supabase/tests/`
 
 ## מייל
-נשלח דרך Resend. נדרשים שני סודות ב-GitHub: `RESEND_API_KEY`, ו-`MAIL_FROM` (כתובת בדומיין שאומת ב-Resend). בלי דומיין מאומת Resend שולח רק לכתובת של בעל החשבון.
+שתי אפשרויות, דרך סודות ב-GitHub:
+- **תיבה נפרדת (Gmail ייעודי):** `SMTP_USER` כתובת התיבה, `SMTP_PASS` סיסמת אפליקציה של Google. לספק אחר מוסיפים `SMTP_HOST` (פורט 465).
+- **Resend:** `RESEND_API_KEY`, ו-`MAIL_FROM` בדומיין מאומת.
+
+אם הוגדרו שתיהן, נעשה שימוש בתיבה הנפרדת. מהאתר אפשר לשלוח עד 10 מיילים ביום לכל משתמש.
 
 ## ייבוא קבצים
-אקסל, CSV ו-PDF עם טקסט נקראים בדפדפן (`src/lib/sheetStatement.js`, `src/lib/pdfStatement.js`). רק מבנה לא מוכר, סריקה, Word או תמונה עוברים ל-AI בשרת, ולשם כך נדרש `GEMINI_API_KEY`.
+אקסל, CSV ו-PDF עם טקסט נקראים בדפדפן. אם המבנה לא מוכר, ה-AI מזהה רק את עמודות הגיליון, או קורא PDF בקבוצות עמודים במקביל (`src/lib/aiImport.js`). לשם כך נדרש `GEMINI_API_KEY`.
 
 בדיקות הייבוא: `npm run test:import`

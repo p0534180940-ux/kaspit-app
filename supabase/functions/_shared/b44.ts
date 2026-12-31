@@ -2,6 +2,7 @@
 // אותו ממשק: createClientFromRequest(req) -> { auth.me, entities, asServiceRole, integrations, functions }
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { makeEntities } from './entityStore.js';
+import { deliver } from './mailer.js';
 import * as XLSX from 'npm:xlsx@0.18.5';
 import { unzipSync, strFromU8 } from 'npm:fflate@0.8.2';
 import defaults from './entityDefaults.json' with { type: 'json' };
@@ -228,27 +229,7 @@ async function sendEmail(p: any) {
     const t = renderTemplate(p.template_name, p.variables || {});
     p = { ...p, subject: p.subject || t.subject, body: t.html };
   }
-  const { to, subject, body, from_name } = p;
-  const key = Deno.env.get('RESEND_API_KEY');
-  if (!key) {
-    // שגיאה ולא דילוג שקט: אחרת האתר והקו מודיעים שהמייל נשלח
-    console.error('SendEmail failed: RESEND_API_KEY missing');
-    throw new Error('שירות המייל עדיין לא הוגדר במערכת, ולכן ההודעה לא נשלחה.');
-  }
-  const from = `${from_name || 'כספית'} <${Deno.env.get('MAIL_FROM') || 'onboarding@resend.dev'}>`;
-  const r = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from, to: Array.isArray(to) ? to : [to], subject, html: body }),
-  });
-  if (!r.ok) {
-    const detail = await r.text();
-    console.error('SendEmail failed:', r.status, detail);
-    // בלי דומיין מאומת Resend שולח רק לכתובת של בעל החשבון
-    if (r.status === 403) throw new Error('שירות המייל דחה את השליחה: יש לאמת דומיין ב-Resend ולהגדיר את MAIL_FROM.');
-    throw new Error(`שליחת המייל נכשלה (קוד ${r.status}).`);
-  }
-  return { ok: true };
+  return await deliver(p, (k: string) => Deno.env.get(k) || '');
 }
 
 async function uploadPublic(file: File) {
@@ -294,9 +275,9 @@ function asciiSchema(schema: any) {
 }
 
 export const Core = {
-  async InvokeLLM({ prompt, response_json_schema, file_urls }: any) {
+  async InvokeLLM({ prompt, response_json_schema, file_urls, fast }: any) {
     const parts = await fileParts(file_urls || []);
-    return await gemini({ prompt, parts, schema: response_json_schema });
+    return await gemini({ prompt, parts, schema: response_json_schema, fast });
   },
   async TranscribeAudio({ audio_url }: any) {
     const parts = await fileParts([audio_url]);

@@ -2,8 +2,9 @@ import { base44 } from '@/api/base44Client';
 import { norm, loadRules, loadGlobalRules } from '@/lib/categoryRules';
 import { isSummaryDescription, parseAmount, parseDate, normalizeType, resolveCategory } from '@/lib/importRules';
 import { INCOME_CATEGORIES } from '@/lib/categories';
-import { readPdfStatement } from '@/lib/pdfStatement';
-import { readSheetStatement } from '@/lib/sheetStatement';
+import { readPdf } from '@/lib/pdfStatement';
+import { parseSheetRows, sheetsFromBytes } from '@/lib/sheetStatement';
+import { extractChunks, mapSheetColumns } from '@/lib/aiImport';
 
 // סכימה שטוחה עם סכום כטקסט — סימני מטבע, פסיקים ומינוס נשמרים כפי שהם בקובץ
 const ROW_SCHEMA = {
@@ -57,17 +58,20 @@ async function upload(file) {
 }
 
 // מחלץ שורות גולמיות מקובץ (אקסל/CSV/PDF) או מתמונת קבלה
-export async function extractRaw(file) {
-  // PDF עם טקסט: קוראים ישירות בדפדפן - מהיר, מדויק ובלי עלות AI
+export async function extractRaw(file, onProgress) {
   const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
   if (isPdf) {
-    const local = await readPdfStatement(file);
-    if (local?.length) return { receipt: false, raw: local, local: true };
+    const pdf = await readPdf(file, upload).catch((e) => {
+      console.warn('קריאת PDF בדפדפן נכשלה, שולחים את הקובץ כולו ל-AI', e);
+      return null;
+    });
+    if (pdf?.rows) return { receipt: false, raw: pdf.rows };
+    if (pdf?.chunks) return { receipt: false, ...(await extractChunks(pdf.chunks, onProgress)) };
   }
-  // אקסל / CSV: גם אותם קוראים בדפדפן, ורק אם המבנה לא מוכר פונים ל-AI
   if (/\.(xlsx|xls|csv)$/i.test(file.name || '')) {
-    const local = await readSheetStatement(file);
-    if (local?.length) return { receipt: false, raw: local, local: true };
+    const sheets = await sheetsFromBytes(new Uint8Array(await file.arrayBuffer())).catch(() => null);
+    const local = sheets && (parseSheetRows(sheets) || (await mapSheetColumns(sheets).catch(() => null)));
+    if (local?.length) return { receipt: false, raw: local };
   }
   if (/\.doc$/i.test(file.name || '')) throw new Error('קובץ Word ישן (doc) לא נתמך. שמרו אותו כ-docx או PDF ונסו שוב.');
   const url = await upload(file);
@@ -123,7 +127,7 @@ function markDuplicates(rows, existing, hash) {
 }
 
 // שורות גולמיות → שורות לתצוגה מקדימה (סינון סיכומים, סימן, סיווג, כפילויות)
-export async function buildRows(raw, { identity, fileName, hash, receipt }) {
+export async function buildRows(raw, { identity, fileName, hash, receipt, alsoExisting = [] }) {
   const today = new Date().toISOString().split('T')[0];
   let summaryDropped = 0;
   const base = [];
@@ -139,8 +143,15 @@ export async function buildRows(raw, { identity, fileName, hash, receipt }) {
 
   const [personal, global] = await Promise.all([loadRules(identity).catch(() => []), loadGlobalRules().catch(() => [])]);
   const incomeIds = INCOME_CATEGORIES.map((c) => c.id);
+  // בקובץ גדול אותם בתי עסק חוזרים, ולכן מסווגים כל אחד פעם אחת
+  const seen = new Map();
+  const classify = (desc, fileType) => {
+    const k = `${fileType}|${desc}`;
+    if (!seen.has(k)) seen.set(k, resolveCategory(desc, fileType, personal, global));
+    return seen.get(k);
+  };
   const rows = base.map(({ fileType, ...r }) => {
-    const res = resolveCategory(r.description, fileType, personal, global);
+    const res = classify(r.description, fileType);
     let { type, category } = res;
     let amount = r.amount;
     // סכום שלילי (זיכוי/ביטול) נשאר שלילי ומתקזז מאותה קטגוריית הוצאה; רק הכנסה אמיתית הופכת לחיובית
@@ -158,9 +169,9 @@ export async function buildRows(raw, { identity, fileName, hash, receipt }) {
     const dates = rows.map((r) => r.date).sort();
     const page = await base44.entities.Transaction.filter(
       { owner_id: identity, date: { $gte: dates[0], $lte: dates[dates.length - 1] } },
-      { sort: '-date', limit: 10000 }
+      { sort: '-date', limit: 50000 }
     );
-    withDupes = markDuplicates(rows, page.items || [], hash);
+    withDupes = markDuplicates(rows, [...(page.items || []), ...alsoExisting], hash);
   }
   return { rows: withDupes.map((r) => ({ ...r, suspicious: Math.abs(r.amount) > 100000 })), summaryDropped };
 }
