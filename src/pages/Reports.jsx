@@ -29,7 +29,7 @@ export default function Reports() {
       const all = await base44.entities.Transaction.filter(
         { owner_id: ownerId },
         '-date',
-        2000
+        50000
       );
       setAllTransactions(onlyConfirmed(all));
     } catch (e) {
