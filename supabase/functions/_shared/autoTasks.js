@@ -6,7 +6,7 @@ async function desiredTitles(ctx) {
   const pending = await ctx.db.Transaction.filter({ owner_id: ctx.ownerId, status: 'pending' });
   if (pending.length) titles.push(`לאשר ${pending.length} תנועות שממתינות לאישור`);
 
-  const report = await buildMonthlyReport(ctx.db, ctx.ownerIds, monthKey(new Date()));
+  const report = await buildMonthlyReport(ctx.db, ctx.ownerIds, monthKey());
   for (const c of report.expenseByCategory) {
     if (c.planned > 0 && c.diff < 0) titles.push(`לבדוק חריגה בתקציב ${c.label}`);
   }

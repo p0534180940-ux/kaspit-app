@@ -169,7 +169,7 @@ export async function debtPay(ctx, digits) {
 export async function remainingForCategory(ctx, spoken) {
   const category = findCategoryByName(spoken, 'expense');
   if (!category) return ctx.flows.askInput(ctx, 'remainCat', 'לא זיהיתי את שם הקטגוריה. ');
-  const month = monthKey(new Date());
+  const month = monthKey();
   const report = await buildMonthlyReport(ctx.db, ctx.ownerIds, month);
   const row = (report.expenseByCategory || []).find((c) => c.category === category);
   let planned = row?.planned || 0;

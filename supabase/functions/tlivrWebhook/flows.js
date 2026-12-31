@@ -499,15 +499,15 @@ export async function summaryHandle(ctx, choice) {
   if (c === '9' && featureOn(ctx.settings, FEATURES.upcoming)) return weekly.upcomingStart(ctx);
   if (c === '3') {
     await ctx.clearSession();
-    const report = await buildMonthlyReport(ctx.db, ctx.ownerIds, monthKey(new Date()));
+    const report = await buildMonthlyReport(ctx.db, ctx.ownerIds, monthKey());
     return say(analysisToSpeech(report));
   }
   return summaryFull(ctx, 0);
 }
 
 function monthByOffset(offset) {
-  const d = new Date();
-  return monthKey(new Date(d.getFullYear(), d.getMonth() + offset, 1));
+  const [y, m] = monthKey().split('-').map(Number);
+  return monthKey(new Date(y, m - 1 + offset, 1));
 }
 
 // סיכום מלא עם מעבר בין חודשים: 2 לחודש הבא, 8 לחודש הקודם
@@ -543,7 +543,7 @@ export async function summaryByCategory(ctx, spoken) {
   if (!category) return askInput(ctx, 'summaryCat', 'לא זיהיתי את שם הקטגוריה. ');
   await ctx.clearSession();
   const type = expenseCat ? 'expense' : 'income';
-  const report = await buildMonthlyReport(ctx.db, ctx.ownerIds, monthKey(new Date()));
+  const report = await buildMonthlyReport(ctx.db, ctx.ownerIds, monthKey());
   const list = type === 'expense' ? report.expenseByCategory : report.incomeByCategory;
   const row = list.find((c) => c.category === category);
   const label = labelOf(category, type);
@@ -697,7 +697,7 @@ export async function budgetIntro(ctx) {
 export async function budgetCategory(ctx, spoken) {
   const category = findCategoryByName(spoken, 'expense');
   if (!category) return askInput(ctx, 'budgetCatVoice', 'לא זיהיתי את שם הקטגוריה. ');
-  const month = monthKey(new Date());
+  const month = monthKey();
   const report = await buildMonthlyReport(ctx.db, ctx.ownerIds, month);
   const row = (report.expenseByCategory || []).find((c) => c.category === category);
   const label = labelOf(category, 'expense');
@@ -713,7 +713,7 @@ export async function budgetAmount(ctx, digits) {
   if (!category) return fixedMenu(ctx);
   if (!amount) return askDigits(ctx, 'budgetAmount', 'הסכום לא זוהה. הקישו את הסכום המתוכנן בספרות, ובסיום הקישו סולמית.', 8, 1);
 
-  const month = monthKey(new Date());
+  const month = monthKey();
   const existing = await ctx.db.Budget.filter({ owner_id: ctx.ownerId, month, category });
   if (existing[0]) await ctx.db.Budget.update(existing[0].id, { planned_amount: amount });
   else await ctx.db.Budget.create({ owner_id: ctx.ownerId, month, category, type: 'expense', planned_amount: amount });
