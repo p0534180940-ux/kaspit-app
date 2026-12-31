@@ -8,6 +8,7 @@ import * as flows from './flows.js';
 import * as extra from './extra.js';
 import { enter, enterWork, wantsWork, gateHandle, gateKeepHandle } from './gate.js';
 import { WORK_HANDLERS } from './work.js';
+import { WEEKLY_HANDLERS } from './weekly.js';
 import { isRegisteredOwner } from '../_shared/phoneAccount.js';
 
 // כל שלב בשיחה נשמר בסשן עם שם פרמטר ייחודי (handler_seq),
@@ -16,6 +17,7 @@ const HANDLERS = {
   gate: gateHandle,
   gateKeep: gateKeepHandle,
   ...WORK_HANDLERS,
+  ...WEEKLY_HANDLERS,
   main: flows.mainHandle,
   inputMode: flows.inputModeChoose,
   inputT9: flows.inputT9,

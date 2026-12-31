@@ -12,6 +12,8 @@ import { decodeT9 } from '../_shared/t9Text.js';
 import { decodeKeypad } from '../_shared/t9Seed.js';
 import { phoneTxnState } from '../_shared/phoneAccount.js';
 import * as extra from './extra.js';
+import * as weekly from './weekly.js';
+import { FEATURES, featureOn } from '../_shared/planning.js';
 
 const PENDING_NOTE = {
   unregistered: ' המספר שלכם עדיין לא רשום באתר, ולכן התנועה ממתינה לאישור באתר.',
@@ -134,6 +136,8 @@ export async function mainMenu(ctx) {
     ctx.data = { pending_ids: pending.map((t) => t.id), idx: 0 };
     return faxApprovalPrompt(ctx, `התקבלו ${pending.length} תנועות מפקס הממתינות לאישור. `);
   }
+  // סקירה שבועית שטרם נעשתה השבוע מוצעת בכניסה (רק למשפחה שהמתג שלה פעיל)
+  if (await weekly.weeklyDue(ctx)) return weekly.weeklyOffer(ctx);
   return menuRoot(ctx);
 }
 
@@ -469,12 +473,16 @@ export async function faxSend(ctx, digits) {
 
 // --- שלוחה 5: סיכומים ---
 export async function summaryMenu(ctx) {
+  let keys = '1,2,3,4,5,6,7';
+  let more = '';
+  if (featureOn(ctx.settings, FEATURES.weekly)) { keys += ',8'; more += ' לסקירה השבועית הקישו 8.'; }
+  if (featureOn(ctx.settings, FEATURES.upcoming)) { keys += ',9'; more += ' להוצאות גדולות שצפויות בחודשים הקרובים הקישו 9.'; }
   return menu(
     ctx,
     'summaryChoice',
-    '1,2,3,4,5,6,7',
+    keys,
     'לשמיעת סיכום של קטגוריה מסוימת הקישו 1. לסיכום מלא של כל הקטגוריות הקישו 2. לניתוח מצב חכם הקישו 3. ' +
-      'ליתרת המעשרות הקישו 4. לקופות החיסכון ולהפקדה לקופה הקישו 5. לכמה נשאר בתקציב של קטגוריה הקישו 6. להערה האחרונה מהמאמן הכלכלי הקישו 7.',
+      'ליתרת המעשרות הקישו 4. לקופות החיסכון ולהפקדה לקופה הקישו 5. לכמה נשאר בתקציב של קטגוריה הקישו 6. להערה האחרונה מהמאמן הכלכלי הקישו 7.' + more,
     3,
     9
   );
@@ -487,6 +495,8 @@ export async function summaryHandle(ctx, choice) {
   if (c === '5') return extra.savingsMenu(ctx);
   if (c === '6') return askInput(ctx, 'remainCat');
   if (c === '7') return extra.lastCoachNote(ctx);
+  if (c === '8' && featureOn(ctx.settings, FEATURES.weekly)) return weekly.weeklyStart(ctx);
+  if (c === '9' && featureOn(ctx.settings, FEATURES.upcoming)) return weekly.upcomingStart(ctx);
   if (c === '3') {
     await ctx.clearSession();
     const report = await buildMonthlyReport(ctx.db, ctx.ownerIds, monthKey(new Date()));
