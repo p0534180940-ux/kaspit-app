@@ -15,3 +15,11 @@
 
 ### בדיקות
 `deno test -A --no-check --no-lock --import-map supabase/tests/import_map.json supabase/tests/`
+
+## מייל
+נשלח דרך Resend. נדרשים שני סודות ב-GitHub: `RESEND_API_KEY`, ו-`MAIL_FROM` (כתובת בדומיין שאומת ב-Resend). בלי דומיין מאומת Resend שולח רק לכתובת של בעל החשבון.
+
+## ייבוא קבצים
+אקסל, CSV ו-PDF עם טקסט נקראים בדפדפן (`src/lib/sheetStatement.js`, `src/lib/pdfStatement.js`). רק מבנה לא מוכר, סריקה, Word או תמונה עוברים ל-AI בשרת, ולשם כך נדרש `GEMINI_API_KEY`.
+
+בדיקות הייבוא: `npm run test:import`

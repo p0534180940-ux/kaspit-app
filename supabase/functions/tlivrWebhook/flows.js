@@ -917,12 +917,13 @@ export async function confirmEmail(ctx, choice) {
   if (String(choice) === '2') return emailKeypadPrompt(ctx);
   await ctx.db.UserSettings.update(ctx.settings.id, { email });
   await ctx.clearSession();
-  await ctx.base44.asServiceRole.integrations.Core.SendEmail({
+  const sent = await ctx.base44.asServiceRole.integrations.Core.SendEmail({
     to: email,
     subject: 'כתובת המייל עודכנה בכספית',
     body: '<div dir="rtl" style="font-family:Arial"><h2>הכתובת עודכנה בהצלחה</h2><p>מעתה הדוחות והסיכומים מכספית יישלחו לכתובת הזו.</p></div>',
     from_name: 'כספית',
-  }).catch(() => {});
+  }).catch(() => null);
+  if (!sent?.ok) return say('כתובת המייל נשמרה בחשבון, אך הודעת האישור לא נשלחה. תודה ולהתראות.');
   return say('כתובת המייל נשמרה בחשבון, ושלחנו אליה הודעת אישור. תודה ולהתראות.');
 }
 

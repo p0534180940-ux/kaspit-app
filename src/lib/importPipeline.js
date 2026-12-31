@@ -3,6 +3,7 @@ import { norm, loadRules, loadGlobalRules } from '@/lib/categoryRules';
 import { isSummaryDescription, parseAmount, parseDate, normalizeType, resolveCategory } from '@/lib/importRules';
 import { INCOME_CATEGORIES } from '@/lib/categories';
 import { readPdfStatement } from '@/lib/pdfStatement';
+import { readSheetStatement } from '@/lib/sheetStatement';
 
 // סכימה שטוחה עם סכום כטקסט — סימני מטבע, פסיקים ומינוס נשמרים כפי שהם בקובץ
 const ROW_SCHEMA = {
@@ -63,6 +64,12 @@ export async function extractRaw(file) {
     const local = await readPdfStatement(file);
     if (local?.length) return { receipt: false, raw: local, local: true };
   }
+  // אקסל / CSV: גם אותם קוראים בדפדפן, ורק אם המבנה לא מוכר פונים ל-AI
+  if (/\.(xlsx|xls|csv)$/i.test(file.name || '')) {
+    const local = await readSheetStatement(file);
+    if (local?.length) return { receipt: false, raw: local, local: true };
+  }
+  if (/\.doc$/i.test(file.name || '')) throw new Error('קובץ Word ישן (doc) לא נתמך. שמרו אותו כ-docx או PDF ונסו שוב.');
   const url = await upload(file);
   if (file.type?.startsWith('image/')) {
     const r = await base44.integrations.Core.InvokeLLM({
@@ -81,14 +88,17 @@ export async function extractRaw(file) {
   return { receipt: false, raw };
 }
 
+// מספר אסמכתא לבדו אינו מזהה עסקה: בנקים חוזרים על אותו מספר בכל חודש (הוראות קבע, חיוב אשראי)
+const refKey = (r) => `${r.reference}|${r.date}|${Math.round(Math.abs(r.amount) * 100)}`;
+
 const rowKey = (r) => `${r.date}|${norm(r.description)}|${Math.round(r.amount * 100)}`;
 
 // זיהוי כפילויות אמיתי בלבד:
-//  (א) אותה אסמכתא פעמיים  (ב) אותה עסקה בדיוק מקובץ אחר החופף בתאריכים
+//  (א) אותה אסמכתא, באותו תאריך ובאותו סכום  (ב) אותה עסקה בדיוק מקובץ אחר החופף בתאריכים
 //  ספק (עסקה זהה שנקלטה ללא קובץ מקור, למשל ידנית/טלפון) — "לבדיקה", לא נמחק.
 //  שתי קניות זהות באותו קובץ וללא אסמכתא זהה — אינן כפילות.
 function markDuplicates(rows, existing, hash) {
-  const exRefs = new Set(existing.filter((t) => t.reference).map((t) => t.reference));
+  const exRefs = new Set(existing.filter((t) => t.reference).map(refKey));
   const otherFile = new Map();
   const unknownOrigin = new Map();
   for (const t of existing) {
@@ -98,7 +108,7 @@ function markDuplicates(rows, existing, hash) {
   const seenRefs = new Set();
   return rows.map((r) => {
     const out = { ...r };
-    if (r.reference && (seenRefs.has(r.reference) || exRefs.has(r.reference))) {
+    if (r.reference && (seenRefs.has(refKey(r)) || exRefs.has(refKey(r)))) {
       Object.assign(out, { skip: true, dupNote: 'אסמכתא זהה כבר קיימת' });
     } else if ((otherFile.get(rowKey(r)) || 0) > 0) {
       otherFile.set(rowKey(r), otherFile.get(rowKey(r)) - 1);
@@ -107,7 +117,7 @@ function markDuplicates(rows, existing, hash) {
       unknownOrigin.set(rowKey(r), unknownOrigin.get(rowKey(r)) - 1);
       Object.assign(out, { review: true, dupNote: 'לבדיקה: עסקה זהה כבר קיימת' });
     }
-    if (r.reference) seenRefs.add(r.reference);
+    if (r.reference) seenRefs.add(refKey(r));
     return out;
   });
 }
@@ -123,7 +133,7 @@ export async function buildRows(raw, { identity, fileName, hash, receipt }) {
     const amount = parseAmount(r.amount);
     const date = parseDate(r.date) || (receipt ? today : null);
     if (isSummaryDescription(description) || !date) { summaryDropped++; continue; }
-    if (!amount) continue;
+    if (!amount) { summaryDropped++; continue; }
     base.push({ description, amount, date, fileType: normalizeType(r.type), reference: String(r.reference || r['אסמכתא'] || '').trim().replace(/^0+$/, '') });
   }
 
@@ -148,7 +158,7 @@ export async function buildRows(raw, { identity, fileName, hash, receipt }) {
     const dates = rows.map((r) => r.date).sort();
     const page = await base44.entities.Transaction.filter(
       { owner_id: identity, date: { $gte: dates[0], $lte: dates[dates.length - 1] } },
-      { sort: '-date', limit: 1000 }
+      { sort: '-date', limit: 10000 }
     );
     withDupes = markDuplicates(rows, page.items || [], hash);
   }

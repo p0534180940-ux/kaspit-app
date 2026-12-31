@@ -152,7 +152,7 @@ export default function ExcelImport({ onImported }) {
 
   return (
     <div className="space-y-2">
-      <input ref={inputRef} type="file" accept=".xlsx,.xls,.csv,.pdf,.doc,.docx" className="hidden" onChange={pick()} />
+      <input ref={inputRef} type="file" accept=".xlsx,.xls,.csv,.pdf,.docx" className="hidden" onChange={pick()} />
       <input ref={receiptRef} type="file" accept="image/*" className="hidden" onChange={pick()} />
       <button
         onClick={() => inputRef.current?.click()}
@@ -223,7 +223,7 @@ export default function ExcelImport({ onImported }) {
                 <Sparkles className="w-3.5 h-3.5 text-primary shrink-0" />
                 <span>
                   ניתן לערוך כל קטגוריה וסכום לפני הייבוא.
-                  {notes.summaryDropped > 0 && ` ${notes.summaryDropped} שורות סיכום או ללא תאריך לא נכללו.`}
+                  {notes.summaryDropped > 0 && ` ${notes.summaryDropped} שורות סיכום, או שורות בלי תאריך או בלי סכום בשקלים, לא נכללו.`}
                 </span>
               </div>
               {skipCount > 0 && (
