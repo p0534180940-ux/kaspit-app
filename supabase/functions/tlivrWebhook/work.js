@@ -6,7 +6,7 @@ import { isValidEmail, spellEmail } from '../_shared/emailParse.js';
 import {
   PROFESSIONS, SPECIAL_ROLES, LANGUAGES, DAYS, REGIONS, cityLabel, cleanCity, findCity, pickMany, parseTime, isMatch,
 } from '../_shared/workMatch.js';
-import { queueRings, flushRings, ringLastDigits } from '../_shared/workRing.js';
+import { queueRings, flushRings, ringLastDigits, numberRingOn } from '../_shared/workRing.js';
 
 export const FEE = 10;
 const MAX_RESULTS = 50;
@@ -407,10 +407,11 @@ function describe(entity, r) {
   ];
 }
 
-const RESULT_MENU = 'לשמיעה חוזרת הקישי 1. לאפשרות הקודמת 2. לאפשרות הבאה 8. לקבלת מספר הפלאפון בצינתוק לצג הפלאפון שלך 3. ' +
+const resultMenuText = () => 'לשמיעה חוזרת הקישי 1. לאפשרות הקודמת 2. לאפשרות הבאה 8. ' +
+  (numberRingOn() ? 'לקבלת מספר הפלאפון בצינתוק לצג הפלאפון שלך 3. ' : '') +
   'לשמיעת מספר הפלאפון 4. לקבלת כל התוצאות למייל 9. לתפריט הראשי אפס.';
 
-const resultMenu = (ctx, before = []) => choose(ctx, 'wkResult', '1,2,3,4,8,9,0', [...before, RESULT_MENU]);
+const resultMenu = (ctx, before = []) => choose(ctx, 'wkResult', '1,2,3,4,8,9,0', [...before, resultMenuText()]);
 
 async function currentRow(ctx) {
   const { entity, ids = [], idx = 0 } = ctx.data || {};
@@ -437,7 +438,7 @@ async function resultPick(ctx, v) {
     set(ctx, { idx: idx + 1 });
     return playResult(ctx);
   }
-  if (v === '3' || v === '4') return tellNumber(ctx, v === '3');
+  if (v === '3' || v === '4') return tellNumber(ctx, v === '3' && numberRingOn());
   if (v === '9') return mailStart(ctx);
   return workMenu(ctx);
 }
@@ -448,7 +449,7 @@ async function tellNumber(ctx, byRing) {
   if (!row.contact) return resultMenu(ctx, ['לא הוקש מספר פלאפון. ליצירת קשר:', clip(row.contact_clip)]);
   const full = ['מספר הפלאפון הוא:', { digits: row.contact }];
   if (!byRing) return resultMenu(ctx, [...full, 'שוב:', { digits: row.contact }]);
-  const res = ctx.hasPhone ? await ringLastDigits(ctx.phone, row.contact) : { ok: false };
+  const res = ctx.hasPhone ? await ringLastDigits(ctx.db, ctx.phone, row.contact) : { ok: false };
   // המרכזיה מאפשרת להציג בצג 6 ספרות בלבד, ולכן תחילת המספר נאמרת בקול
   if (res.ok) {
     return resultMenu(ctx, ['נשלח אלייך צינתוק. שש הספרות האחרונות שבצג הן סוף המספר. תחילת המספר היא:', { digits: row.contact.slice(0, -6) }]);

@@ -3,18 +3,19 @@ import handler from '../functions/tlivrWebhook/entry.ts';
 import { store, mails, speech } from './b44.stub.ts';
 import { wantsWork } from '../functions/tlivrWebhook/gate.js';
 import { findCity, isMatch, parseTime } from '../functions/_shared/workMatch.js';
-import { ringAllowed, flushRings, proxyConfig } from '../functions/_shared/workRing.js';
+import { ringAllowed, flushRings, proxyConfig, findNumber, MONTHLY_REQUESTS } from '../functions/_shared/workRing.js';
 
 const eq = (a: unknown, b: unknown, m = '') => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${m} got ${JSON.stringify(a)} want ${JSON.stringify(b)}`); };
 const has = (s: string, x: string) => { if (!s.includes(x)) throw new Error(`"${x}" missing in: ${s}`); };
 
 const requests: any[] = [];
-let ringReply: any = { status: 'OK' };
+let ringReply: any = { status: 'OK', ringPaid: 0, ringFree: 1 };
+let answer: ((b: any) => any) | null = null;
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (u: string, o: any) => {
   if (String(u).includes('DownloadFile')) return new Response(new Uint8Array(4000));
   requests.push({ url: String(u), body: JSON.parse(o.body) });
-  return Response.json(ringReply);
+  return Response.json(answer ? answer(JSON.parse(o.body)) : ringReply);
 }) as any;
 
 const ALLOWED: Record<string, string[]> = { simpleMenu: ['files', 'name', 'enabledKeys', 'times', 'timeout', 'errorReturn', 'setMusic', 'type'] };
@@ -136,9 +137,7 @@ Deno.test('seekers join, employer posts, results navigate, ring goes only to con
   await c.key('2'); has(c.text, first);
   await c.key('1'); has(c.text, first);
   await c.key('4'); has(c.text, '05310000');
-  requests.length = 0; await c.key('3'); has(c.text, 'צינתוק');
-  eq(requests[0].body.action, 'makeCall'); eq(requests[0].body.cid.length, 6);
-  ringReply = { status: 'ERROR', errorCode: -99 }; await c.key('3'); has(c.text, 'לא ניתן לשלוח'); has(c.text, '05310000');
+  requests.length = 0; await c.key('3'); has(c.text, '05310000'); eq(requests.length, 0); // צינתוק לצג כבוי
   await c.key('9'); has(c.text, 'ג׳ימייל'); await c.key('2*22'); await c.key('1');
   has(c.text, 'נשלחו למייל'); has(mails.at(-1).body, '05310000');
   await c.key('0'); has(c.text, 'למילויי מקום');
@@ -184,8 +183,38 @@ Deno.test('pure rules', async () => {
   eq(isMatch(s, { ...j, created_date: new Date(Date.now() - 8 * 864e5).toISOString() }), false);
   eq(ringAllowed(new Date('2026-12-30T10:00:00Z')), true); eq(ringAllowed(new Date('2026-12-30T21:50:00Z')), false);
   eq(ringAllowed(new Date('2027-01-01T13:00:00Z')), false); eq(ringAllowed(new Date('2027-01-02T10:00:00Z')), false);
-  // כישלון נשמר עם סיבה ומפסיק אחרי 3 ניסיונות
-  store.WorkRing = [{ id: 'q', phones: ['0'], status: 'pending', tries: 0 }]; ringReply = { status: 'ERROR', errorCode: -99, note: 'Access denied' };
-  for (let i = 0; i < 4; i++) await flushRings({ WorkRing: { filter: async () => store.WorkRing.filter((r) => r.status === 'pending'), update: async (_i: string, p: any) => Object.assign(store.WorkRing[0], p) } }, new Date('2026-12-30T10:00:00Z'));
-  eq(store.WorkRing[0].status, 'failed'); eq(store.WorkRing[0].tries, 3); has(store.WorkRing[0].note, '-99');
+});
+
+Deno.test('rings: never sent unless cost is confirmed zero; monthly stop; waits for setup', async () => {
+  const day = new Date('2026-12-30T10:00:00Z');
+  const st: any = store;
+  const table = (n: string) => ({
+    filter: async (q: any) => (st[n] ||= []).filter((r: any) => Object.entries(q).every(([k, v]) => r[k] === v)),
+    update: async (id: string, p: any) => Object.assign(st[n].find((r: any) => r.id === id), p),
+    create: async (o: any) => { (st[n] ||= []).push({ id: 'u' + st[n]?.length, ...o }); },
+  });
+  const db: any = { WorkRing: table('WorkRing'), WorkUsage: table('WorkUsage') };
+  const run = async (phones: string[], a: any, usage = 0) => {
+    st.WorkRing = [{ id: 'q', phones, status: 'pending', tries: 0, created_date: day.toISOString() }];
+    st.WorkUsage = [{ id: 'u', month: new Date().toISOString().slice(0, 7), requests: usage }];
+    requests.length = 0; answer = a; await flushRings(db, day); answer = null;
+    return { status: st.WorkRing[0].status, real: requests.filter((r) => r.body.action === 'campaignRun' && !r.body.demo).map((r) => r.body.phones) };
+  };
+  const A = '0531000001', B = '0531000002';
+  Deno.env.delete('TLIVR_PROXY_URL');
+  eq(await run([A], () => ({ status: 'OK', ringPaid: 0 })), { status: 'pending', real: [] }, 'no proxy');
+  Deno.env.set('TLIVR_PROXY_URL', 'http://u:p@127.0.0.1:9');
+  eq(await run([A], () => ({ status: 'OK', ringPaid: 0 })), { status: 'sent', real: [[A]] }, 'free');
+  eq(await run([A], () => ({ status: 'OK' })), { status: 'blocked_cost', real: [] }, 'unknown cost');
+  eq(await run([A], (b) => (b.action === 'rhConsentList' ? { status: 'OK', list: [] } : { status: 'OK', ringPaid: 1 })), { status: 'blocked_cost', real: [] }, 'paid');
+  // אחת ביטלה את האישור: רק השנייה מקבלת
+  eq(await run([A, B], (b) => (b.action === 'rhConsentList' ? { status: 'OK', list: [{ phone: '+972531000002' }] } : { status: 'OK', summary: { ringPaid: b.phones.includes(A) ? 1 : 0 } })), { status: 'sent', real: [[B]] }, 'revoked');
+  eq(await run([A], () => ({ status: 'OK', ringPaid: 0 }), MONTHLY_REQUESTS), { status: 'pending', real: [] }, 'limit');
+  eq(await run([A], () => ({ status: 'OK', ringPaid: 0 }), MONTHLY_REQUESTS - 1), { status: 'pending', real: [] }, 'limit mid way');
+  eq((await run([A], () => ({ status: 'ERROR', errorCode: -99 }))).status, 'pending'); has(st.WorkRing[0].note, '-99');
+  for (let i = 0; i < 3; i++) { answer = () => ({ status: 'ERROR', errorCode: -99 }); await flushRings(db, day); } answer = null;
+  eq(st.WorkRing[0].status, 'failed');
+  await run([A], () => ({ status: 'OK', ringPaid: 0 })); st.WorkRing[0].status = 'pending'; await flushRings(db, new Date('2027-01-03T10:00:00Z')); eq(st.WorkRing[0].status, 'expired');
+  eq(findNumber({ a: { ringPaid: '0' } }, 'ringPaid'), 0); eq(findNumber({}, 'ringPaid'), null);
+  Deno.env.delete('TLIVR_PROXY_URL');
 });
