@@ -5,8 +5,8 @@ import { isDonation } from '@/lib/categories';
 // מסנכרן חובות מעשר: חוב אחד לכל הכנסה מזכה. תרומות סוגרות חובות לפי סדר תאריכים.
 export async function syncTitheDebts(ownerId, transactions, s) {
   const pct = Number(s.tithe_percent) || 0;
-  const since = s.tithe_since || '';
-  const valid = transactions.filter((t) => t.date && (!since || t.date >= since));
+  // מההתחלה: כל ההכנסות שנרשמו, בלי תלות ביום שבו הופעל החשבון
+  const valid = transactions.filter((t) => t.date);
   const incomes = valid.filter((t) => isTitheIncome(t, s)).sort((a, b) => a.date.localeCompare(b.date));
   let donations = valid.filter(isDonation).reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
 

@@ -27,7 +27,7 @@ export async function titheSummary(ctx) {
   const s = ctx.settings || {};
   if (!s.tithe_enabled) return say('חישוב המעשרות לא הופעל בחשבון. ניתן להפעיל אותו באתר, בכרטיס המעשרות. להתראות.');
   const all = [];
-  for (const id of ctx.ownerIds) all.push(...(await ctx.db.Transaction.filter({ owner_id: id })));
+  for (const id of ctx.ownerIds) all.push(...(await ctx.db.Transaction.filter({ owner_id: id }, '-date', 100000)));
   const confirmed = all.filter((t) => (t.status || 'confirmed') === 'confirmed');
   const r = computeTitheBalance(confirmed, s);
   if (r.balance > 0) {

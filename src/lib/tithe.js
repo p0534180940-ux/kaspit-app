@@ -1,6 +1,6 @@
 import { isDonation } from '@/lib/categories';
 
-// חישוב מעשרות לפי הגדרות המשתמש, מתאריך ההפעלה והלאה
+// חישוב מעשרות לפי הגדרות המשתמש, על כל ההכנסות מתחילת הרישום (לא רק מיום ההפעלה)
 export function isTitheIncome(t, s) {
   if (t.type !== 'income') return false;
   return s.tithe_mode === 'selected' ? (s.tithe_categories || []).includes(t.category) : true;
@@ -8,12 +8,11 @@ export function isTitheIncome(t, s) {
 
 export function computeTithe(transactions, s, year) {
   const pct = Number(s.tithe_percent) || 0;
-  const since = s.tithe_since || '';
   const months = Array.from({ length: 12 }, (_, i) => ({ month: i, income: 0, owed: 0, given: 0 }));
   let owed = 0;
   let given = 0;
   for (const t of transactions) {
-    if (!t.date || (since && t.date < since)) continue;
+    if (!t.date) continue;
     const amount = Number(t.amount) || 0;
     const y = Number(t.date.slice(0, 4));
     const m = Number(t.date.slice(5, 7)) - 1;

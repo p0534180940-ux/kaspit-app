@@ -168,3 +168,14 @@ Deno.test('planning helpers', () => {
   ], '2026-12-31'), ['fuel', 'food']);
   eq(weeklyTransactions([{ category: 'food', amount: 0 }, { category: 'fuel', amount: 20 }], { reviewId: 'r', ownerId: 'o', today: '2026-12-31', source: 'web' }).map((t) => t.reference), ['weekly:r:fuel']);
 });
+
+Deno.test('maaser counts every income from the beginning, also before the day it was turned on', async () => {
+  const { computeTitheBalance } = await import('../functions/_shared/titheCalc.js');
+  const s = { tithe_enabled: true, tithe_percent: 10, tithe_mode: 'all', tithe_since: '2026-12-01' };
+  const txns = [
+    { type: 'income', category: 'salary', amount: 5000, date: '2025-03-10' },
+    { type: 'income', category: 'gift', amount: 1000, date: '2026-12-15' },
+    { type: 'expense', category: 'maaser', amount: 200, date: '2025-04-01' },
+  ];
+  eq(computeTitheBalance(txns, s), { owed: 600, given: 200, balance: 400 });
+});
