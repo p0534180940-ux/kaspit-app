@@ -128,7 +128,8 @@ export default async function (req) {
       registered: await isRegisteredOwner(db, ownerId),
       flows: { askInput: flows.askInput, menuRoot: flows.menuRoot },
       data: session?.data ? { ...session.data } : {},
-      today: new Date().toISOString().split('T')[0],
+      // התאריך בישראל, כדי ששיחה אחרי חצות לא תירשם ליום הקודם (ובסוף חודש לחודש הקודם)
+      today: new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' }),
 
       // שומר את השלב הבא ומחזיר את הוראת המרכזיה
       async ask(handler, build, mode = 'digits') {

@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
+import { toIso } from '@/lib/hebrewCalendar';
 import { base44 } from '@/api/base44Client';
 import { useUserIdentity } from '@/lib/userIdentity';
 import { Button } from '@/components/ui/button';
@@ -82,7 +83,7 @@ function TransactionChat({ identity }) {
         amount: Number(preview.amount),
         category: preview.category,
         description: preview.description || '',
-        date: new Date().toISOString().split('T')[0],
+        date: toIso(new Date()),
         owner_id: identity,
       });
       // למידה: שמור את הסיווג ככלל לעתיד

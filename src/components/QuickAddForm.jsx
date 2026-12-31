@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { toIso } from '@/lib/hebrewCalendar';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -37,7 +38,7 @@ export default function QuickAddForm({ open, onOpenChange, type = 'expense', onS
         amount: Number(amount),
         category: categoryId,
         description: description.trim(),
-        date: new Date().toISOString().split('T')[0],
+        date: toIso(new Date()),
         owner_id: identity,
       });
       onOpenChange(false);

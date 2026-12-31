@@ -1,4 +1,5 @@
 import { base44 } from '@/api/base44Client';
+import { toIso } from '@/lib/hebrewCalendar';
 import { norm, loadRules, loadGlobalRules } from '@/lib/categoryRules';
 import { isSummaryDescription, parseAmount, parseDate, normalizeType, resolveCategory } from '@/lib/importRules';
 import { INCOME_CATEGORIES } from '@/lib/categories';
@@ -114,7 +115,7 @@ function markDuplicates(rows, existing, hash) {
 
 // שורות גולמיות → שורות לתצוגה מקדימה (סינון סיכומים, סימן, סיווג, כפילויות)
 export async function buildRows(raw, { identity, fileName, hash, receipt }) {
-  const today = new Date().toISOString().split('T')[0];
+  const today = toIso(new Date());
   let summaryDropped = 0;
   const base = [];
   for (const r of raw) {

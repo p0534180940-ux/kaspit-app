@@ -30,7 +30,7 @@ class Call {
   async keys(...vs: string[]) { for (const v of vs) await this.key(v); return this; }
 }
 
-const today = new Date().toISOString().split('T')[0];
+const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
 const settingsOf = (phone: string) => (store.UserSettings || []).find((s) => s.owner_id === phone);
 
 // משפחה בדויה: כניסה ישירה לכספית ומתגים לפי הצורך

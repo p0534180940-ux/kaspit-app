@@ -7,6 +7,8 @@ const OWNED = [
   'Transaction', 'Budget', 'FixedItem', 'AnnualExpense', 'Debt', 'SavingsGoal', 'UserSettings',
   'CustomCategory', 'CategoryRule', 'UserTask', 'Feedback', 'CallSession', 'IncomingFax', 'CoachAccess', 'CoachNote',
   'WorkSeeker', 'WorkJob', 'WorkPayment',
+  // נוספו: הקלטות שיחה ותמלולן, הסקירה השבועית וההוצאות הצפויות
+  'PhoneLog', 'WeeklyCheckin', 'UpcomingExpense',
 ];
 
 export default async function (req) {
