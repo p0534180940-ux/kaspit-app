@@ -8,10 +8,13 @@ const env = (k) => (typeof Deno !== 'undefined' ? Deno.env.get(k) : process.env[
 const BASE = 'https://api.tlivr.com';
 const MAX_TRIES = 3;
 
-// http://user:pass@host:port -> הגדרת פרוקסי של Deno
+// http://user:pass@host:port, או host:port:user:pass כמו ברשימה של Webshare -> הגדרת פרוקסי של Deno
 export function proxyConfig(raw) {
   if (!raw) return null;
-  const u = new URL(raw.trim());
+  const line = raw.trim().split(/\s+/)[0];
+  const m = /^([^:/@]+):(\d+):([^:]+):(.+)$/.exec(line);
+  if (m) return { url: `http://${m[1]}:${m[2]}`, basicAuth: { username: m[3], password: m[4] } };
+  const u = new URL(line);
   return {
     url: `${u.protocol}//${u.host}`,
     ...(u.username ? { basicAuth: { username: decodeURIComponent(u.username), password: decodeURIComponent(u.password) } } : {}),
@@ -19,8 +22,8 @@ export function proxyConfig(raw) {
 }
 
 // ---------- הגנת עלות ----------
-// המסלול החינמי של הפרוקסי כולל 500 בקשות בחודש. עוצרים לפני כן, והספירה מתאפסת בכל חודש.
-export const MONTHLY_REQUESTS = 450;
+// המסלול החינמי של Webshare כולל 1GB בחודש. 20,000 בקשות קטנות נשארות הרחק מתחת לזה.
+export const MONTHLY_REQUESTS = 20000;
 
 async function takeRequest(db, now = new Date()) {
   const month = now.toISOString().slice(0, 7);
