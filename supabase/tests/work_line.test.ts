@@ -83,6 +83,7 @@ Deno.test('star: still separates letters when typing text', () => {
 Deno.test('ring goes out through the proxy, with credentials and an encrypted tunnel', async () => {
   eq(proxyConfig('http://fixie:p%40s@velodrome.usefixie.com:80'), { url: 'http://velodrome.usefixie.com', basicAuth: { username: 'fixie', password: 'p@s' } });
   eq(proxyConfig(''), null);
+  eq(proxyConfig('1.2.3.4:6754:user:p@:s\n'), { url: 'http://1.2.3.4:6754', basicAuth: { username: 'user', password: 'p@:s' } });
   let head = '';
   const l = Deno.listen({ hostname: '127.0.0.1', port: 0 });
   const served = (async () => { const s = await l.accept(); const b = new Uint8Array(2000); const n = await s.read(b); head = new TextDecoder().decode(b.subarray(0, n!)); await s.write(new TextEncoder().encode('HTTP/1.1 502 No\r\n\r\n')); s.close(); l.close(); })();
