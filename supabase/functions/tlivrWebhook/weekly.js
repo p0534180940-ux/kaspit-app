@@ -24,7 +24,10 @@ async function saveSettings(ctx, patch) {
 
 // האם להציע את הסקירה בכניסה לקו: המתג פעיל, לא הופסקה, וטרם נעשתה השבוע
 export async function weeklyDue(ctx) {
-  if (!featureOn(ctx.settings, FEATURES.weekly) || weeklySettings(ctx.settings).stopped) return false;
+  const w = weeklySettings(ctx.settings);
+  if (!featureOn(ctx.settings, FEATURES.weekly) || w.stopped) return false;
+  // ההצעה בשיחה נכנסת מהיום שהמשפחה בחרה ועד סוף השבוע
+  if (new Date(`${ctx.today}T12:00:00Z`).getUTCDay() < w.day) return false;
   const done = await ctx.db.WeeklyCheckin.filter({ owner_id: ctx.ownerId, week: weekStart(ctx.today) }).catch(() => []);
   return !done.length;
 }

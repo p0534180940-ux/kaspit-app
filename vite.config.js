@@ -5,5 +5,10 @@ import path from 'path'
 export default defineConfig({
   base: './',
   plugins: [react()],
-  resolve: { alias: { '@': path.resolve(__dirname, './src') } },
+  resolve: {
+    alias: {
+      '@shared': path.resolve(__dirname, './supabase/functions/_shared'),
+      '@': path.resolve(__dirname, './src'),
+    },
+  },
 });

@@ -18,6 +18,7 @@ import PendingFaxWidget from '@/components/PendingFaxWidget';
 import { onlyConfirmed } from '@/lib/txnStatus';
 import TitheCard from '@/components/tithe/TitheCard';
 import HomeGoals from '@/components/savings/HomeGoals';
+import WeeklyReviewCard from '@/components/weekly/WeeklyReviewCard';
 import NewUserWizard from '@/components/wizard/NewUserWizard';
 
 import useDebts from '@/components/debts/useDebts';
@@ -38,10 +39,11 @@ export default function Home() {
     if (!ownerId) return;
     setLoading(true);
     try {
+      // רק תנועות החודש שנבחר, כדי שחודשים קודמים לא ייראו ריקים במשפחה עם הרבה תנועות
       const all = await base44.entities.Transaction.filter(
-        { owner_id: ownerId },
+        { owner_id: ownerId, date: { $gte: `${month}-01`, $lte: `${month}-31` } },
         '-date',
-        1000
+        5000
       );
       setTransactions(onlyConfirmed(all).filter((t) => t.date && t.date.startsWith(month)));
     } catch (e) {
@@ -111,6 +113,7 @@ export default function Home() {
         <ExcelImport onImported={load} />
       </div>
 
+      <WeeklyReviewCard />
       <TitheCard />
       <HomeGoals />
 
