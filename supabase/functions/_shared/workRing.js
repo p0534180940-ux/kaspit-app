@@ -1,15 +1,30 @@
 // צינתוקים דרך מרכזיית טכנוליין (TLivr).
 // חשוב: המרכזיה מקבלת פקודות אלו רק מכתובת IP שאושרה באזור האישי ("אבטחת API").
-// אם השרת יוצא מכתובת משתנה, מגדירים TLIVR_API_BASE לשרת ביניים בעל כתובת קבועה.
+// לשרתי Supabase אין כתובת יציאה קבועה, ולכן יוצאים דרך פרוקסי בעל כתובת קבועה (סוד TLIVR_PROXY_URL).
+// החיבור למרכזיה מוצפן מקצה לקצה, כך שהפרוקסי אינו רואה את מפתח המרכזיה.
 import { isMatch } from './workMatch.js';
 
 const env = (k) => (typeof Deno !== 'undefined' ? Deno.env.get(k) : process.env[k]) || '';
-const base = () => (env('TLIVR_API_BASE') || 'https://api.tlivr.com').replace(/\/+$/, '');
+const BASE = 'https://api.tlivr.com';
 const MAX_TRIES = 3;
 
+// http://user:pass@host:port -> הגדרת פרוקסי של Deno
+export function proxyConfig(raw) {
+  if (!raw) return null;
+  const u = new URL(raw.trim());
+  return {
+    url: `${u.protocol}//${u.host}`,
+    ...(u.username ? { basicAuth: { username: decodeURIComponent(u.username), password: decodeURIComponent(u.password) } } : {}),
+  };
+}
+
 async function post(file, body) {
+  let client;
   try {
-    const r = await fetch(`${base()}/${file}`, {
+    const proxy = proxyConfig(env('TLIVR_PROXY_URL'));
+    if (proxy) client = Deno.createHttpClient({ proxy });
+    const r = await fetch(`${BASE}/${file}`, {
+      ...(client ? { client } : {}),
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'User-Agent': 'kaspit-line/1.0' },
       body: JSON.stringify({ ...body, apiKey: env('IVR_API_KEY') }),
@@ -20,6 +35,8 @@ async function post(file, body) {
     return { ok: false, reason: `HTTP ${r.status} code ${j?.errorCode ?? '-'} ${j?.note || ''}`.trim() };
   } catch (e) {
     return { ok: false, reason: e.message };
+  } finally {
+    client?.close();
   }
 }
 
