@@ -6,7 +6,7 @@ import { transcribeRecording, looksLikeRecordingPath, recordingPath } from '../_
 import { getSttState, switchToYemot } from '../_shared/sttState.js';
 import * as flows from './flows.js';
 import * as extra from './extra.js';
-import { enter, gateHandle, gateKeepHandle } from './gate.js';
+import { enter, enterWork, wantsWork, gateHandle, gateKeepHandle } from './gate.js';
 import { WORK_HANDLERS } from './work.js';
 import { isRegisteredOwner } from '../_shared/phoneAccount.js';
 
@@ -157,7 +157,10 @@ export default async function (req) {
             status: 'waiting',
           }).catch(() => {});
         }
-        return Response.json(build(name));
+        const out = build(name);
+        // בכל תפריט של כספית הכוכבית פעילה, למעבר לקו מילוי המקום
+        if (out.type === 'simpleMenu' && handler !== 'gate' && !(handler in WORK_HANDLERS)) out.enabledKeys += ',*';
+        return Response.json(out);
       },
 
       async clearSession() {
@@ -185,6 +188,10 @@ export default async function (req) {
     if (session?.expect && p[session.expect] !== undefined) {
       const handler = HANDLERS[session.handler];
       let value = p[session.expect];
+
+      if (session.mode === 'digits' && !(session.handler in WORK_HANDLERS) && wantsWork(session.handler, value)) {
+        return await enterWork(ctx);
+      }
 
       // שלב הקלטה — מורידים את הקובץ מהמרכזיה ומתמללים אצלנו
       if (session.mode === 'record') {

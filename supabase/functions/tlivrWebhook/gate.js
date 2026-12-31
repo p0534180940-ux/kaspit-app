@@ -20,11 +20,22 @@ export async function enter(ctx) {
   return menu(ctx, 'gate', '1,2', 'שלום וברכה. לכספית, המאמן הכלכלי, הקישו 1. לקו מילויי מקום ועבודה בתחום החינוך הקישו 2.');
 }
 
+// כוכבית בכל תפריט של כספית מעבירה לקו מילוי המקום, גם למי שבחר כניסה ישירה. הבחירה הקבועה אינה משתנה.
+const TEXT_STEPS = ['inputT9', 'emailKeys']; // כאן כוכבית מפרידה בין אותיות
+export function wantsWork(handler, value) {
+  const v = String(value ?? '');
+  return TEXT_STEPS.includes(handler) ? /^\*+$/.test(v) : v.includes('*');
+}
+
+export async function enterWork(ctx) {
+  await setLine(ctx, 'work');
+  return workMenu(ctx, 'intro');
+}
+
 export async function gateHandle(ctx, choice) {
   const c = String(choice);
   if (c === '2') {
-    await setLine(ctx, 'work');
-    return workMenu(ctx, 'intro');
+    return enterWork(ctx);
   }
   if (c !== '1') return Response.json([{ type: 'simpleMessage', files: [{ text: 'לא זוהתה הקשה. להתראות.' }] }, { type: 'hangup' }]);
   await setLine(ctx, 'kaspit');
@@ -34,7 +45,7 @@ export async function gateHandle(ctx, choice) {
     ctx,
     'gateKeep',
     '1,2',
-    'האם להציע לכם גם בשיחה הבאה את הגישה לקו מילויי המקום בשלוחה 2? להמשך קבלת האפשרות הקישו 1. לכניסה ישירה לכספית תמיד ממספר זה הקישו 2.',
+    'האם להציע לכם גם בשיחה הבאה את הגישה לקו מילויי המקום בשלוחה 2? להמשך קבלת האפשרות הקישו 1. לכניסה ישירה לכספית תמיד ממספר זה הקישו 2. בכל מקרה תוכלו לעבור לקו מילויי המקום מכל תפריט בכספית, בהקשה על כוכבית.',
     2,
   );
 }

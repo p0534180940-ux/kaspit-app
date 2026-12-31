@@ -1,14 +1,16 @@
 // הרצה: deno test -A --no-check --import-map supabase/tests/import_map.json supabase/tests/
 import handler from '../functions/tlivrWebhook/entry.ts';
 import { store, mails, speech } from './b44.stub.ts';
+import { wantsWork } from '../functions/tlivrWebhook/gate.js';
 import { findCity, isMatch, parseTime } from '../functions/_shared/workMatch.js';
-import { ringAllowed, flushRings } from '../functions/_shared/workRing.js';
+import { ringAllowed, flushRings, proxyConfig } from '../functions/_shared/workRing.js';
 
 const eq = (a: unknown, b: unknown, m = '') => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${m} got ${JSON.stringify(a)} want ${JSON.stringify(b)}`); };
 const has = (s: string, x: string) => { if (!s.includes(x)) throw new Error(`"${x}" missing in: ${s}`); };
 
 const requests: any[] = [];
 let ringReply: any = { status: 'OK' };
+const realFetch = globalThis.fetch;
 globalThis.fetch = (async (u: string, o: any) => {
   if (String(u).includes('DownloadFile')) return new Response(new Uint8Array(4000));
   requests.push({ url: String(u), body: JSON.parse(o.body) });
@@ -59,6 +61,34 @@ Deno.test('gate: keep option asks again next call; same call never shows gate tw
   await c.keys('6', '1'); has(c.text, 'משימות');
   await c.go(); has(c.text, 'ברוכים הבאים לכספית');
   eq((await new Call('0502222222').go()).last.enabledKeys, '1,2');
+});
+
+Deno.test('star: direct caller reaches the work line from any menu, and stays direct next time', async () => {
+  const c = await new Call('0503333333').go(); await c.keys('1', '2');
+  const root = await new Call('0503333333').go(); has(root.last.enabledKeys, ',*');
+  await root.key('*'); has(root.text, 'למציאת עבודה'); eq(root.last.enabledKeys, '1,2,5,8');
+  await root.go(); has(root.text, 'למילויי מקום');                       // נשארים בקו החדש באותה שיחה
+  const deep = await new Call('0503333333').go(); has(deep.text, 'ברוכים הבאים לכספית');
+  await deep.keys('4', '*'); has(deep.text, 'למציאת עבודה');              // מתוך תת-תפריט
+  const amount = await new Call('0503333333').go(); await amount.keys('0', '1');
+  eq(amount.last.type, 'getDTMF'); await amount.key('*'); has(amount.text, 'למציאת עבודה');
+  has((await new Call('0503333333').go()).text, 'ברוכים הבאים לכספית');
+});
+
+Deno.test('star: still separates letters when typing text', () => {
+  eq(wantsWork('emailKeys', '22*2'), false); eq(wantsWork('inputT9', '**'), true); eq(wantsWork('debtAmount', '12*'), true); eq(wantsWork('main', '1'), false);
+});
+
+Deno.test('ring goes out through the proxy, with credentials and an encrypted tunnel', async () => {
+  eq(proxyConfig('http://fixie:p%40s@velodrome.usefixie.com:80'), { url: 'http://velodrome.usefixie.com', basicAuth: { username: 'fixie', password: 'p@s' } });
+  eq(proxyConfig(''), null);
+  let head = '';
+  const l = Deno.listen({ hostname: '127.0.0.1', port: 0 });
+  const served = (async () => { const s = await l.accept(); const b = new Uint8Array(2000); const n = await s.read(b); head = new TextDecoder().decode(b.subarray(0, n!)); await s.write(new TextEncoder().encode('HTTP/1.1 502 No\r\n\r\n')); s.close(); l.close(); })();
+  const client = Deno.createHttpClient({ proxy: proxyConfig(`http://fixie:pw@127.0.0.1:${(l.addr as Deno.NetAddr).port}`)! });
+  await realFetch('https://api.tlivr.com/x', { client } as any).catch(() => {});
+  await served; client.close();
+  has(head, 'CONNECT api.tlivr.com:443'); has(head.toLowerCase(), 'proxy-authorization: basic ' + btoa('fixie:pw').toLowerCase());
 });
 
 Deno.test('gate: hidden number is not asked to remember', async () => {
