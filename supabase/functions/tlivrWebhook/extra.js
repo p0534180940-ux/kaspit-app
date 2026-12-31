@@ -4,6 +4,8 @@ import { say, menu, askDigits } from '../_shared/ivrResponses.js';
 import { findCategoryByName, labelOf } from '../_shared/categoryList.js';
 import { buildMonthlyReport, monthKey, fmt, MONTH_NAMES } from '../_shared/reportData.js';
 import { computeTitheBalance } from '../_shared/titheCalc.js';
+import { FEATURES, featureOn, envelopeMonth, setAsidePatch, monthOf } from '../_shared/planning.js';
+import { envelopesStart } from './weekly.js';
 
 const digitsToNumber = (d) => parseFloat(String(d).replace(/\D/g, ''));
 
@@ -25,7 +27,7 @@ export async function titheSummary(ctx) {
   const s = ctx.settings || {};
   if (!s.tithe_enabled) return say('חישוב המעשרות לא הופעל בחשבון. ניתן להפעיל אותו באתר, בכרטיס המעשרות. להתראות.');
   const all = [];
-  for (const id of ctx.ownerIds) all.push(...(await ctx.db.Transaction.filter({ owner_id: id })));
+  for (const id of ctx.ownerIds) all.push(...(await ctx.db.Transaction.filter({ owner_id: id }, '-date', 100000)));
   const confirmed = all.filter((t) => (t.status || 'confirmed') === 'confirmed');
   const r = computeTitheBalance(confirmed, s);
   if (r.balance > 0) {
@@ -36,20 +38,30 @@ export async function titheSummary(ctx) {
 
 // ---------- קופות חיסכון ----------
 export async function savingsMenu(ctx) {
-  const goals = (await ctx.db.SavingsGoal.filter({ owner_id: ctx.ownerId }, 'target_date', 50)).slice(0, 9);
+  const env = featureOn(ctx.settings, FEATURES.envelopes);
+  const goals = (await ctx.db.SavingsGoal.filter({ owner_id: ctx.ownerId }, 'target_date', 50)).slice(0, env ? 8 : 9);
   if (!goals.length) {
     await ctx.clearSession();
     return say('לא הוגדרו קופות חיסכון. ניתן להגדיר אותן באתר. להתראות.');
   }
   ctx.data = { goal_ids: goals.map((g) => g.id) };
+  const ym = monthOf(ctx.today);
   const list = goals
-    .map((g, i) => `קופה ${i + 1}, ${g.name}: נחסכו ${fmt(g.saved_amount)} מתוך ${fmt(g.target_amount)} שקלים.`)
+    .map((g, i) => {
+      let line = `קופה ${i + 1}, ${g.name}: נחסכו ${fmt(g.saved_amount)} מתוך ${fmt(g.target_amount)} שקלים.`;
+      if (env) {
+        const m = envelopeMonth(g, ym);
+        line += ` החודש ${m.planned === null ? 'לא נקבע סכום מתוכנן' : `תוכננו ${fmt(m.planned)}`}, ${m.set_aside === null ? 'והונח בצד לא ידוע' : `והונחו בצד ${fmt(m.set_aside)}`}.`;
+      }
+      return line;
+    })
     .join(' ');
+  const planKey = env ? ' לתכנון הסכום החודשי בקופות הקישו 9.' : '';
   return menu(
     ctx,
     'savingsChoice',
-    goals.map((_, i) => i + 1).join(',') + ',0',
-    `${list} להפקדה לקופה הקישו את מספר הקופה. לתפריט הראשי הקישו אפס.`,
+    goals.map((_, i) => i + 1).join(',') + (env ? ',9' : '') + ',0',
+    `${list} ${env ? 'לרישום כסף שהנחתם בצד לקופה' : 'להפקדה לקופה'} הקישו את מספר הקופה.${planKey} לתפריט הראשי הקישו אפס.`,
     2,
     9
   );
@@ -57,6 +69,7 @@ export async function savingsMenu(ctx) {
 
 export async function savingsChoice(ctx, choice) {
   if (String(choice) === '0') return ctx.flows.menuRoot(ctx);
+  if (String(choice) === '9' && featureOn(ctx.settings, FEATURES.envelopes)) return envelopesStart(ctx);
   const id = (ctx.data?.goal_ids || [])[Number(choice) - 1];
   const goal = id ? await ctx.db.SavingsGoal.get(id).catch(() => null) : null;
   if (!goal) return ctx.flows.menuRoot(ctx);
@@ -81,7 +94,8 @@ export async function savingsAmount(ctx, digits) {
     reference: `goal:${goal.id}`,
   });
   const saved = (Number(goal.saved_amount) || 0) + amount;
-  await ctx.db.SavingsGoal.update(goal.id, { saved_amount: saved });
+  const aside = featureOn(ctx.settings, FEATURES.envelopes) ? setAsidePatch(goal, monthOf(ctx.today), amount) : {};
+  await ctx.db.SavingsGoal.update(goal.id, { saved_amount: saved, ...aside });
   await ctx.clearSession();
   return say(`הופקדו ${fmt(amount)} שקלים לקופה ${goal.name}. סך הכל בקופה ${fmt(saved)} שקלים מתוך ${fmt(goal.target_amount)}. להתראות.`);
 }
@@ -155,7 +169,7 @@ export async function debtPay(ctx, digits) {
 export async function remainingForCategory(ctx, spoken) {
   const category = findCategoryByName(spoken, 'expense');
   if (!category) return ctx.flows.askInput(ctx, 'remainCat', 'לא זיהיתי את שם הקטגוריה. ');
-  const month = monthKey(new Date());
+  const month = monthKey();
   const report = await buildMonthlyReport(ctx.db, ctx.ownerIds, month);
   const row = (report.expenseByCategory || []).find((c) => c.category === category);
   let planned = row?.planned || 0;

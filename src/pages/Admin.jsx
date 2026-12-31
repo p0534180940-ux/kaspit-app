@@ -3,11 +3,13 @@ import { base44 } from '@/api/base44Client';
 import { Users, AlertTriangle, ShieldCheck, TrendingUp, Loader2, Search, ChevronDown } from 'lucide-react';
 import { monthKey, monthLabel } from '@/lib/format';
 import { analyzeUserRisk } from '@/lib/riskAnalysis';
+import { onlyConfirmed } from '@/lib/txnStatus';
 import MonthPicker from '@/components/MonthPicker';
 import UserRiskCard from '@/components/admin/UserRiskCard';
 import AdminGate from '@/components/admin/AdminGate';
 import CoachManager from '@/components/admin/CoachManager';
 import ImportBase44 from '@/components/admin/ImportBase44';
+import FeatureFlags from '@/components/admin/FeatureFlags';
 
 function StatCard({ icon: Icon, label, value, color }) {
   return (
@@ -44,12 +46,12 @@ function AdminDashboard() {
     setLoading(true);
     setError('');
     Promise.all([
-      base44.entities.Transaction.list('-created_date', 500).catch(() => []),
-      base44.entities.Budget.list('-created_date', 500).catch(() => []),
+      base44.entities.Transaction.filter({ date: { $gte: `${month}-01`, $lte: `${month}-31` } }, '-date', 20000).catch(() => []),
+      base44.entities.Budget.list('-created_date', 5000).catch(() => []),
     ])
       .then(([txns, budgs]) => {
         if (!mounted) return;
-        setTransactions(txns || []);
+        setTransactions(onlyConfirmed(txns || []));
         setBudgets(budgs || []);
       })
       .catch((e) => {
@@ -59,7 +61,7 @@ function AdminDashboard() {
         if (mounted) setLoading(false);
       });
     return () => { mounted = false; };
-  }, []);
+  }, [month]);
 
   const usersAnalysis = useMemo(() => {
     const byOwner = {};
@@ -141,6 +143,7 @@ function AdminDashboard() {
         <StatCard icon={TrendingUp} label="היקף הוצאות" value={`₪${stats.totalVolume.toLocaleString('he-IL')}`} color="#d97706" />
       </div>
 
+      <FeatureFlags />
       <CoachManager />
       <ImportBase44 />
 

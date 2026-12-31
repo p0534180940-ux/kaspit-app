@@ -4,8 +4,18 @@ import { adviceToHtml, adviceToText, adviceToSpeech } from './reportAdvice.js';
 
 export const MONTH_NAMES = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
 
-export function monthKey(date = new Date()) {
+// בלי תאריך: החודש הנוכחי לפי שעון ישראל (השרת רץ ב-UTC, ובלילה של ה-1 לחודש זה היה החודש הקודם)
+export function monthKey(date) {
+  if (!date) return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' }).slice(0, 7);
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+}
+
+// מספר הימים לחישוב ממוצע יומי: בחודש הנוכחי עד היום, בחודש שעבר כל ימי החודש
+function daysForAverage(month) {
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jerusalem' });
+  if (month === today.slice(0, 7)) return Number(today.slice(8, 10));
+  const [y, m] = month.split('-').map(Number);
+  return new Date(y, m, 0).getDate();
 }
 
 export function fmt(n) {
@@ -98,7 +108,7 @@ export async function buildMonthlyReport(db, ownerIds, month) {
     totalExpense,
     balance: totalIncome - totalExpense,
     count: txns.length,
-    dailyAverage: totalExpense > 0 ? Math.round(totalExpense / new Date().getDate()) : 0,
+    dailyAverage: totalExpense > 0 ? Math.round(totalExpense / daysForAverage(month)) : 0,
     savingRate: totalIncome > 0 ? Math.round(((totalIncome - totalExpense) / totalIncome) * 100) : 0,
     totalPlanned,
     plannedDiff: totalPlanned - totalExpense,

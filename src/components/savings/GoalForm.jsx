@@ -41,12 +41,17 @@ export default function GoalForm({ open, onOpenChange, ownerId, goal, monthlyExp
 
   const save = async () => {
     setSaving(true);
-    const data = { name: name.trim(), target_amount: Number(amount), target_date: date, template };
-    if (goal?.id) await base44.entities.SavingsGoal.update(goal.id, data);
-    else await base44.entities.SavingsGoal.create({ owner_id: ownerId, saved_amount: 0, ...data });
-    setSaving(false);
-    onSaved();
-    onOpenChange(false);
+    try {
+      const data = { name: name.trim(), target_amount: Number(amount), target_date: date, template };
+      if (goal?.id) await base44.entities.SavingsGoal.update(goal.id, data);
+      else await base44.entities.SavingsGoal.create({ owner_id: ownerId, saved_amount: 0, ...data });
+      onSaved();
+      onOpenChange(false);
+    } catch {
+      window.alert('השמירה לא הצליחה. נסו שוב.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (

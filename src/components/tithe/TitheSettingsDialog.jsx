@@ -5,7 +5,6 @@ import { Switch } from '@/components/ui/switch';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { INCOME_CATEGORIES } from '@/lib/categories';
-import { toIso } from '@/lib/hebrewCalendar';
 
 const PRESETS = [10, 20];
 
@@ -21,18 +20,20 @@ export default function TitheSettingsDialog({ open, onOpenChange, ownerId, setti
 
   const save = async () => {
     setSaving(true);
-    const data = {
-      tithe_enabled: enabled,
-      tithe_percent: Number(percent) || 10,
-      tithe_mode: mode,
-      tithe_categories: cats,
-      tithe_since: settings?.tithe_since || toIso(new Date()),
-    };
-    if (settings?.id) await base44.entities.UserSettings.update(settings.id, data);
-    else await base44.entities.UserSettings.create({ owner_id: ownerId, identify_mode: 'phone', ...data });
-    setSaving(false);
-    onSaved();
-    onOpenChange(false);
+    try {
+      const data = {
+        tithe_enabled: enabled,
+        tithe_percent: Number(percent) || 10,
+        tithe_mode: mode,
+        tithe_categories: cats,
+      };
+      if (settings?.id) await base44.entities.UserSettings.update(settings.id, data);
+      else await base44.entities.UserSettings.create({ owner_id: ownerId, identify_mode: 'phone', ...data });
+      onSaved();
+      onOpenChange(false);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -69,7 +70,7 @@ export default function TitheSettingsDialog({ open, onOpenChange, ownerId, setti
             )}
           </div>
           <p className="text-xs text-muted-foreground">
-            הוצאה בקטגוריית "תרומות" או "מעשרות" מקזזת מהיתרה. החישוב מתחיל מיום ההפעלה.
+            הוצאה בקטגוריית "תרומות" או "מעשרות" מקזזת מהיתרה. החישוב כולל את כל ההכנסות מתחילת הרישום, גם מלפני ההפעלה.
           </p>
           <Button onClick={save} disabled={saving} className="w-full">שמירה</Button>
         </div>

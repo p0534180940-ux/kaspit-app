@@ -1,4 +1,4 @@
-// חישוב יתרת מעשרות, זהה ללוגיקה באתר (src/lib/tithe.js)
+// חישוב יתרת מעשרות, זהה ללוגיקה באתר (src/lib/tithe.js): כל ההכנסות מתחילת הרישום
 const DONATION_CATEGORIES = ['charity', 'maaser'];
 
 function isDonation(t) {
@@ -14,11 +14,10 @@ function isTitheIncome(t, s) {
 
 export function computeTitheBalance(transactions, s) {
   const pct = Number(s.tithe_percent) || 0;
-  const since = s.tithe_since || '';
   let owed = 0;
   let given = 0;
   for (const t of transactions) {
-    if (!t.date || (since && t.date < since)) continue;
+    if (!t.date) continue;
     const amount = Number(t.amount) || 0;
     if (isTitheIncome(t, s)) owed += (amount * pct) / 100;
     if (isDonation(t)) given += amount;

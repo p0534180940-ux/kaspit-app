@@ -31,7 +31,7 @@ function sheetXml(def, rows) {
 
 export async function exportAllData(ownerId) {
   const results = await Promise.all(
-    SHEETS.map((def) => base44.entities[def.entity].filter({ owner_id: ownerId }, '-created_date', 5000).then((r) => r.items || r)),
+    SHEETS.map((def) => base44.entities[def.entity].filter({ owner_id: ownerId }, '-created_date', 200000).then((r) => r.items || r)),
   );
   const xml = `<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?>
 <Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">${SHEETS.map((d, i) => sheetXml(d, results[i])).join('')}</Workbook>`;

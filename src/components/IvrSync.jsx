@@ -1,4 +1,5 @@
 import { useState, useRef } from 'react';
+import { toIso } from '@/lib/hebrewCalendar';
 import { base44 } from '@/api/base44Client';
 import { useUserIdentity } from '@/lib/userIdentity';
 import { parseTransaction } from '@/lib/parseTransaction';
@@ -78,7 +79,7 @@ export default function IvrSync({ onSynced }) {
             amount: parsed.amount,
             category: parsed.category,
             description: parsed.description,
-            date: new Date().toISOString().split('T')[0],
+            date: toIso(new Date()),
             owner_id: identity,
             source: 'ivr',
           });

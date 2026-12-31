@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { toIso } from '@/lib/hebrewCalendar';
 import { base44 } from '@/api/base44Client';
 import { useUserIdentity } from '@/lib/userIdentity';
 import { monthKey } from '@/lib/format';
@@ -12,7 +13,7 @@ export default function DailyTasksWidget() {
   const [loading, setLoading] = useState(true);
   const [done, setDone] = useState(() => {
     try {
-      const day = new Date().toISOString().split('T')[0];
+      const day = toIso(new Date());
       const saved = localStorage.getItem(`kasplit_tasks_done_${identity || 'anon'}`);
       return saved === day;
     } catch { return false; }
@@ -126,7 +127,7 @@ export default function DailyTasksWidget() {
   }, [identity, enabled]);
 
   const markDone = () => {
-    const day = new Date().toISOString().split('T')[0];
+    const day = toIso(new Date());
     localStorage.setItem(`kasplit_tasks_done_${identity || 'anon'}`, day);
     setDone(true);
   };

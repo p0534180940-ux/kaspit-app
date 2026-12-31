@@ -136,7 +136,7 @@ export default function Budget() {
     try {
       const [budgets, txns] = await Promise.all([
         base44.entities.Budget.filter({ owner_id: ownerId, month }),
-        base44.entities.Transaction.filter({ owner_id: ownerId }, '-date', 2000),
+        base44.entities.Transaction.filter({ owner_id: ownerId, date: { $gte: `${month}-01`, $lte: `${month}-31` } }, '-date', 5000),
       ]);
       setBudgetRecords(budgets);
       setTransactions(onlyConfirmed(txns).filter((t) => t.date && t.date.startsWith(month)));

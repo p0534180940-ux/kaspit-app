@@ -1,7 +1,7 @@
 import { Outlet, NavLink } from 'react-router-dom';
 import {
   LayoutGrid, BarChart3, Target, Sparkles, Landmark, Repeat, PiggyBank, Inbox,
-  Keyboard, ShieldCheck, GraduationCap,
+  Keyboard, ShieldCheck, GraduationCap, CalendarClock,
 } from 'lucide-react';
 import AccountMenu from '@/components/AccountMenu';
 import ToolsMenu from '@/components/ToolsMenu';
@@ -9,6 +9,8 @@ import MailingButton from '@/components/MailingButton';
 import HebrewDate from '@/components/HebrewDate';
 import DuplicateWatcher from '@/components/DuplicateWatcher';
 import useAppUser from '@/lib/useAppUser';
+import useFamilySettings from '@/lib/useFamilySettings';
+import { FEATURES, featureOn } from '@shared/planning.js';
 
 // ניווט תחתון בנייד
 const mobileNav = [
@@ -81,7 +83,12 @@ function Sidebar() {
   const extra = [];
   if (user?.is_coach) extra.push({ to: '/coach', label: 'אזור מאמן', icon: GraduationCap });
   if (user?.role === 'admin') extra.push({ to: '/admin', label: 'ניהול מערכת', icon: ShieldCheck });
-  const groups = extra.length ? [...sideGroups, { title: 'ניהול', items: extra }] : sideGroups;
+  const { settings } = useFamilySettings();
+  // "מה עוד צפוי?" מופיע בתפריט רק כשהיכולת פעילה במשפחה
+  const base = featureOn(settings, FEATURES.upcoming)
+    ? sideGroups.map((g) => (g.title === 'ניהול הכסף' ? { ...g, items: [...g.items, { to: '/upcoming', label: 'מה עוד צפוי?', icon: CalendarClock }] } : g))
+    : sideGroups;
+  const groups = extra.length ? [...base, { title: 'ניהול', items: extra }] : base;
 
   return (
     <aside className="hidden lg:flex flex-col w-60 shrink-0 h-screen sticky top-0 bg-sidebar border-e border-sidebar-border">

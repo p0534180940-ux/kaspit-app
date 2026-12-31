@@ -1,6 +1,8 @@
 import { useNavigate } from 'react-router-dom';
-import { Menu, ShieldCheck, Sparkles, Repeat, Keyboard, PiggyBank, Landmark, GraduationCap, FileText, Lock } from 'lucide-react';
+import { Menu, ShieldCheck, Sparkles, Repeat, Keyboard, PiggyBank, Landmark, GraduationCap, FileText, Lock, CalendarClock } from 'lucide-react';
 import useAppUser from '@/lib/useAppUser';
+import useFamilySettings from '@/lib/useFamilySettings';
+import { FEATURES, featureOn } from '@shared/planning.js';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,7 +30,9 @@ const LEGAL = [
 export default function ToolsMenu() {
   const navigate = useNavigate();
   const user = useAppUser();
+  const { settings } = useFamilySettings();
   const tools = [...TOOLS];
+  if (featureOn(settings, FEATURES.upcoming)) tools.splice(3, 0, { to: '/upcoming', label: 'מה עוד צפוי?', icon: CalendarClock });
   if (user?.is_coach) tools.push(COACH_TOOL);
   if (user?.role === 'admin') tools.push(ADMIN_TOOL);
 

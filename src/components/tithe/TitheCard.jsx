@@ -34,7 +34,7 @@ export default function TitheCard() {
     const s = rows[0] || null;
     setSettings(s);
     if (s?.tithe_enabled) {
-      const all = await base44.entities.Transaction.filter({ owner_id: ownerId }, '-date', 3000);
+      const all = await base44.entities.Transaction.filter({ owner_id: ownerId }, '-date', 100000);
       const confirmed = onlyConfirmed(all.items || all);
       setTxns(confirmed);
       await runSync(ownerId, confirmed, s);
