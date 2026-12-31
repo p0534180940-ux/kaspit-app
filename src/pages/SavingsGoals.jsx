@@ -20,7 +20,7 @@ export default function SavingsGoals() {
   // להצעת יעד קופת חירום: שלוש פעמים ההוצאה החודשית הנוכחית
   useEffect(() => {
     if (!ownerId) return;
-    base44.entities.Transaction.filter({ owner_id: ownerId }, '-date', 1000).then((r) => {
+    base44.entities.Transaction.filter({ owner_id: ownerId, date: { $gte: `${monthKey()}-01` } }, '-date', 5000).then((r) => {
       const all = onlyConfirmed(r.items || r).filter((t) => t.date?.startsWith(monthKey()) && isSpend(t));
       setMonthlyExpense(all.reduce((s, t) => s + (t.amount || 0), 0));
     });
