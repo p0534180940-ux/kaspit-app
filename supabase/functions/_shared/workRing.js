@@ -1,7 +1,6 @@
 // צינתוקים דרך מרכזיית טכנוליין (TLivr).
-// חשוב: המרכזיה מקבלת פקודות אלו רק מכתובת IP שאושרה באזור האישי ("אבטחת API").
-// לשרתי Supabase אין כתובת יציאה קבועה, ולכן יוצאים דרך פרוקסי בעל כתובת קבועה (סוד TLIVR_PROXY_URL).
-// החיבור למרכזיה מוצפן מקצה לקצה, כך שהפרוקסי אינו רואה את מפתח המרכזיה.
+// תנאי: בממשק הניהול של טכנוליין מבטלים את הגבלת ה-IP לגישת API (מפתח ה-API הוא הזיהוי).
+// לחלופין אפשר לצאת מכתובת קבועה דרך פרוקסי, בסוד TLIVR_PROXY_URL.
 import { isMatch } from './workMatch.js';
 
 const env = (k) => (typeof Deno !== 'undefined' ? Deno.env.get(k) : process.env[k]) || '';
@@ -22,7 +21,7 @@ export function proxyConfig(raw) {
 }
 
 // ---------- הגנת עלות ----------
-// המסלול החינמי של Webshare כולל 1GB בחודש. 20,000 בקשות קטנות נשארות הרחק מתחת לזה.
+// תקרת בטיחות חודשית לפקודות שנשלחות למרכזיה
 export const MONTHLY_REQUESTS = 20000;
 
 async function takeRequest(db, now = new Date()) {
@@ -62,9 +61,9 @@ async function campaign(db, phones, extra = {}) {
 }
 
 // שולח רק אחרי שהרצת ניסיון (demo) הראתה אפס נמענים בתשלום
-async function sendFree(db, phones) {
+async function sendFree(db, phones, extra = {}) {
   let list = phones;
-  let demo = await campaign(db, list, { demo: 'yes' });
+  let demo = await campaign(db, list, { ...extra, demo: 'yes' });
   if (!demo.ok) return demo;
   if (findNumber(demo.data, 'ringPaid') > 0) {
     // מישהי ביטלה את האישור: משאירים רק את מי שברשימת המאשרות של המרכזיה
@@ -74,11 +73,11 @@ async function sendFree(db, phones) {
     const approved = allPhones(consent.data);
     list = list.filter((p) => approved.has(p));
     if (!list.length) return { ok: false, paid: true, reason: 'no consented recipients' };
-    demo = await campaign(db, list, { demo: 'yes' });
+    demo = await campaign(db, list, { ...extra, demo: 'yes' });
     if (!demo.ok) return demo;
   }
   if (findNumber(demo.data, 'ringPaid') !== 0) return { ok: false, paid: true, reason: 'not sent: cost is not confirmed as zero' };
-  return campaign(db, list);
+  return campaign(db, list, extra);
 }
 
 async function post(file, body) {
@@ -94,8 +93,9 @@ async function post(file, body) {
       signal: AbortSignal.timeout(6000),
     });
     const j = await r.json().catch(() => null);
-    if (j?.status === 'OK') return { ok: true, data: j };
-    return { ok: false, reason: `HTTP ${r.status} code ${j?.errorCode ?? '-'} ${j?.note || ''}`.trim() };
+    // הפעולה addDid מחזירה Status/ErrorCode באות גדולה
+    if (String(j?.status ?? j?.Status).toUpperCase() === 'OK') return { ok: true, data: j };
+    return { ok: false, reason: `HTTP ${r.status} code ${j?.errorCode ?? j?.ErrorCode ?? '-'} ${j?.note || j?.messige || j?.message || ''}`.trim(), denied: r.status === 403 || String(j?.errorCode) === '-99' };
   } catch (e) {
     return { ok: false, reason: e.message };
   } finally {
@@ -124,8 +124,7 @@ export async function queueRings(db, job) {
 
 // נקרא מיד אחרי פרסום הצעה, ושוב כל 10 דקות מהמשימה המתוזמנת syncPhoneCalls
 export async function flushRings(db, now = new Date()) {
-  // עד שהפרוקסי מוגדר ההצעות ממתינות ולא נשרפים ניסיונות
-  if (!env('TLIVR_PROXY_URL') || !ringAllowed(now)) return 0;
+  if (!ringAllowed(now)) return 0;
   const rows = await db.WorkRing.filter({ status: 'pending' }, 'created_date', 20);
   let sent = 0;
   for (const row of rows) {
@@ -136,7 +135,8 @@ export async function flushRings(db, now = new Date()) {
     }
     await db.WorkRing.update(row.id, { status: 'sending' });
     const res = await sendFree(db, row.phones);
-    if (res.limit) {
+    // תקרה או גישה חסומה: ההצעה ממתינה, ולא נשרפים ניסיונות
+    if (res.limit || res.denied) {
       await db.WorkRing.update(row.id, { status: 'pending', note: res.reason });
       break;
     }
@@ -152,11 +152,28 @@ export async function flushRings(db, now = new Date()) {
   return sent;
 }
 
-// כבוי כברירת מחדל: התיעוד אינו מציין אם הפקודה הזו עולה כסף. להפעלה: סוד WORK_NUMBER_RING=on
+// ---------- הצגת המספר המלא בצינתוק ----------
+// כבוי עד שמוודאים שהאימות (addDid) אינו עולה כסף. להפעלה: סוד WORK_NUMBER_RING=on
 export const numberRingOn = () => env('WORK_NUMBER_RING') === 'on';
 
-// צינתוק למתקשר שמציג בצג את 6 הספרות האחרונות של המספר (אחרי הקידומת 0510)
-export async function ringLastDigits(db, phone, number) {
-  if (!numberRingOn() || !(await takeRequest(db))) return { ok: false };
-  return post('ivrFilesApi.php', { action: 'makeCall', phone, cid: String(number).slice(-6) });
+export async function isVerified(db, phone) {
+  return !!phone && (await db.WorkDid.filter({ phone })).length > 0;
+}
+
+// שלב 1: המרכזיה מצלצלת בשקט לבעלת המספר. שלב 2: היא מקישה את 6 הספרות האחרונות שבצג
+export async function sendVerification(db, phone) {
+  if (!(await takeRequest(db))) return LIMIT;
+  return post('campaignApi.php', { action: 'addDid', phone, PhoneVerificationSend: '1' });
+}
+
+export async function confirmVerification(db, phone, code) {
+  if (!(await takeRequest(db))) return LIMIT;
+  const res = await post('campaignApi.php', { action: 'addDid', phone, PhoneVerification: String(code) });
+  if (res.ok) await db.WorkDid.create({ phone });
+  return res;
+}
+
+// צינתוק למאזינה, מהמספר המאומת של הצד השני. paid = המאזינה עוד לא אישרה צינתוקים
+export async function ringFrom(db, listener, number) {
+  return sendFree(db, [listener], { callId: number, title: 'מספר ליצירת קשר' });
 }
